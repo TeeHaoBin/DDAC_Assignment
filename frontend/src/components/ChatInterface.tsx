@@ -27,6 +27,7 @@ interface FileUploadResponse {
   success: boolean;
   message?: string;
   error?: string;
+  documentId?: string; // Added documentId
   fileName?: string;
   fileSize?: string;
   fileType?: string;
@@ -46,6 +47,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
   const [loading, setLoading] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [documentId, setDocumentId] = useState<string | null>(null); // Added state for documentId
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -130,54 +132,29 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
     }
   };
 
-  const generateAIResponse = async (userMessage: string, fileUrl?: string, documentData?: FileUploadResponse | null): Promise<string> => {
+  const generateAIResponse = async (userMessage: string, docId: string): Promise<string> => {
     try {
-      // Get conversation history for context
-      const conversationHistory = messages.map(msg => ({
-        role: msg.Sender === 'User' ? 'User' : 'AI',
-        content: msg.Message
-      }));
-
-      // Add the current user message
-      conversationHistory.push({
-        role: 'User',
-        content: userMessage
-      });
-
-      // Prepare file context if there's a file
-      let fileContext = undefined;
-      if (fileUrl && documentData) {
-        fileContext = `User has uploaded a file: ${fileUrl}.
-
-Document Analysis:
-${documentData.documentProcessing?.extractedText || 'File uploaded but text extraction not available.'}
-
-Please provide relevant medical analysis and insights based on this document.`;
-      } else if (fileUrl) {
-        fileContext = `User has uploaded a file: ${fileUrl}. Please acknowledge the file and provide relevant medical analysis if applicable.`;
-      }
-
-      const response = await fetch('/api/bedrock-chat', {
+      const response = await fetch('http://localhost:5149/api/chat', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          messages: conversationHistory,
-          fileContext
+          documentId: docId,
+          question: userMessage,
         }),
       });
 
       const data = await response.json();
 
-      if (data.success) {
-        return data.response;
+      if (response.ok) {
+        return data.answer;
       } else {
-        console.error('Bedrock API error:', data.error);
-        return `I apologize, but I'm experiencing technical difficulties. Error: ${data.error}. Please try again or consult with a healthcare professional directly.`;
+        console.error('Backend API error:', data.message);
+        return `I apologize, but I'm experiencing technical difficulties. Error: ${data.message}. Please try again or consult with a healthcare professional directly.`;
       }
     } catch (error) {
-      console.error('Error calling Bedrock API:', error);
+      console.error('Error calling backend API:', error);
       return 'I apologize, but I\'m currently unable to respond due to technical issues. Please try again later or consult with a healthcare professional.';
     }
   };
@@ -192,34 +169,41 @@ Please provide relevant medical analysis and insights based on this document.`;
 
     // Create new session if none exists
     let sessionId = currentSessionId;
-    let isNewSession = false;
     if (!sessionId) {
       sessionId = `session_${Date.now()}`;
       setCurrentSessionId(sessionId);
-      isNewSession = true;
     }
 
     try {
-      let fileUploadResult = null;
+      let docId = documentId;
 
       // Upload file to S3 if there's a selected file
       if (selectedFile) {
-        fileUploadResult = await uploadFileToS3(selectedFile);
+        const fileUploadResult = await uploadFileToS3(selectedFile);
 
-        if (!fileUploadResult.success) {
+        if (!fileUploadResult.success || !fileUploadResult.documentId) {
           alert(`File upload failed: ${fileUploadResult.error}`);
           setLoading(false);
           setIsUploading(false);
           return;
         }
+        docId = fileUploadResult.documentId;
+        setDocumentId(docId);
+      }
+
+      if (!docId) {
+        alert('Please upload a document to chat with.');
+        setLoading(false);
+        setIsUploading(false);
+        return;
       }
 
       // Prepare user message
       let messageText = userMessage;
-      if (selectedFile && fileUploadResult) {
+      if (selectedFile) {
         messageText = userMessage
-          ? `${userMessage}\n\n📎 Attached file: ${selectedFile.name} (${fileUploadResult.fileUrl})`
-          : `📎 Uploaded file: ${selectedFile.name} (${fileUploadResult.fileUrl})`;
+          ? `${userMessage}\n\n📎 Attached file: ${selectedFile.name}`
+          : `📎 Uploaded file: ${selectedFile.name}`;
       }
 
       // Send user message, pass sessionId directly
@@ -237,11 +221,7 @@ Please provide relevant medical analysis and insights based on this document.`;
         // Generate and send AI response
         setTimeout(async () => {
           try {
-            const aiResponse = await generateAIResponse(
-              userMessage,
-              fileUploadResult?.fileUrl,
-              fileUploadResult
-            );
+            const aiResponse = await generateAIResponse(userMessage, docId!);
             await sendMessage(aiResponse, 'AI', sessionId);
           } catch (error) {
             console.error('Error generating AI response:', error);
@@ -274,6 +254,7 @@ Please provide relevant medical analysis and insights based on this document.`;
       const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'application/pdf'];
       if (validTypes.includes(file.type)) {
         setSelectedFile(file);
+        setDocumentId(null); // Reset documentId when a new file is selected
       } else {
         alert('Please select an image file (JPEG, PNG, GIF) or PDF document.');
       }
@@ -325,6 +306,7 @@ Please provide relevant medical analysis and insights based on this document.`;
       const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'application/pdf'];
       if (validTypes.includes(file.type)) {
         setSelectedFile(file);
+        setDocumentId(null); // Reset documentId when a new file is selected
       } else {
         alert('Please select an image file (JPEG, PNG, GIF) or PDF document.');
       }

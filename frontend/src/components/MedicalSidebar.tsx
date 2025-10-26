@@ -43,7 +43,7 @@ function SidebarContent({
   const { open, animate } = useSidebar();
 
   useEffect(() => {
-    fetchSessions();
+    // fetchSessions();
   }, []);
 
   const fetchSessions = async () => {
