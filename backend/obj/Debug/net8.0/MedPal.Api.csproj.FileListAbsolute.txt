@@ -1,8 +1,0 @@
-/Users/TeeHaoBin/Documents/GitHub/DDAC_Assignment/backend/obj/Debug/net8.0/MedPal.Api.csproj.AssemblyReference.cache
-/Users/TeeHaoBin/Documents/GitHub/DDAC_Assignment/backend/obj/Debug/net8.0/MedPal.Api.GeneratedMSBuildEditorConfig.editorconfig
-/Users/TeeHaoBin/Documents/GitHub/DDAC_Assignment/backend/obj/Debug/net8.0/MedPal.Api.AssemblyInfoInputs.cache
-/Users/TeeHaoBin/Documents/GitHub/DDAC_Assignment/backend/obj/Debug/net8.0/MedPal.Api.AssemblyInfo.cs
-/Users/TeeHaoBin/Documents/GitHub/DDAC_Assignment/backend/obj/Debug/net8.0/MedPal.Api.csproj.CoreCompileInputs.cache
-/Users/TeeHaoBin/Documents/GitHub/DDAC_Assignment/backend/obj/Debug/net8.0/MedPal.Api.MvcApplicationPartsAssemblyInfo.cs
-/Users/TeeHaoBin/Documents/GitHub/DDAC_Assignment/backend/obj/Debug/net8.0/MedPal.Api.MvcApplicationPartsAssemblyInfo.cache
-/Users/TeeHaoBin/Documents/GitHub/DDAC_Assignment/backend/obj/Debug/net8.0/MedPal.Api.sourcelink.json
