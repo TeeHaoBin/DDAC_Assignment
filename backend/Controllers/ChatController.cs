@@ -42,7 +42,7 @@ namespace MedPal.Api.Controllers
                     TableName = tableName,
                     Key = new Dictionary<string, AttributeValue>
                     {
-                        { "Id", new AttributeValue { S = request.DocumentId } }
+                        { "documentId", new AttributeValue { S = request.DocumentId } }
                     }
                 };
 

@@ -11,7 +11,7 @@ export interface OCRResultItem {
 export const saveOCRResult = async (item: OCRResultItem) => {
   try {
     const command = new PutCommand({
-      TableName: 'OCR-Text-Extraction-Table-Test',
+      TableName: 'MedPalDocuments',
       Item: item,
     });
     await dynamoDb.send(command);
@@ -57,7 +57,7 @@ export interface ChatSession {
 export const testConnection = async () => {
   try {
     const command = new ScanCommand({
-      TableName: process.env.DYNAMODB_TABLE_NAME!,
+      TableName: process.env.DYNAMODB_CHAT_TABLE_NAME!,
       Limit: 1,
     });
 
@@ -75,7 +75,7 @@ export const testConnection = async () => {
 export const addChatMessage = async (message: ChatMessage) => {
   try {
     const command = new PutCommand({
-      TableName: process.env.DYNAMODB_TABLE_NAME!,
+      TableName: process.env.DYNAMODB_CHAT_TABLE_NAME!,
       Item: message,
     });
 
@@ -93,7 +93,7 @@ export const addChatMessage = async (message: ChatMessage) => {
 export const getChatSessions = async () => {
   try {
     const command = new ScanCommand({
-      TableName: process.env.DYNAMODB_TABLE_NAME!,
+      TableName: process.env.DYNAMODB_CHAT_TABLE_NAME!,
     });
 
     const result = await dynamoDb.send(command);
@@ -138,7 +138,7 @@ export const getChatSessions = async () => {
 export const getChatHistory = async (sessionId: string) => {
   try {
     const command = new QueryCommand({
-      TableName: process.env.DYNAMODB_TABLE_NAME!,
+      TableName: process.env.DYNAMODB_CHAT_TABLE_NAME!,
       KeyConditionExpression: 'ChatSessionId = :sessionId',
       ExpressionAttributeValues: {
         ':sessionId': sessionId,
@@ -176,7 +176,7 @@ export const deleteChatSession = async (sessionId: string) => {
     // Delete each message in the session
     const deletePromises = historyResult.messages.map(async (message) => {
       const deleteCommand = new DeleteCommand({
-        TableName: process.env.DYNAMODB_TABLE_NAME!,
+        TableName: process.env.DYNAMODB_CHAT_TABLE_NAME!,
         Key: {
           ChatSessionId: message.ChatSessionId,
           Timestamp: message.Timestamp,
