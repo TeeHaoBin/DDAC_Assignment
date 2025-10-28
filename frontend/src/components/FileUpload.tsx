@@ -23,28 +23,47 @@ export default function FileUpload() {
   const [isDragOver, setIsDragOver] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
 
-  const uploadFileToS3 = async (file: File): Promise<UploadedFile | null> => {
+  const handleFileUploadProcess = async (file: File): Promise<UploadedFile | null> => {
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const response = await fetch('/api/upload', {
-        method: 'POST',
-        body: formData,
-      });
-
-      const result = await response.json();
-
-      if (result.success) {
-        return result.file;
-      } else {
-        console.error('Upload failed:', result.error);
-        alert(`Upload failed: ${result.error}`);
-        return null;
+      // 1. Get pre-signed URL
+      const presignedUrlResponse = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/upload-url?fileName=${encodeURIComponent(file.name)}&fileType=${encodeURIComponent(file.type)}`);
+      if (!presignedUrlResponse.ok) {
+        throw new Error(`Failed to get pre-signed URL: ${await presignedUrlResponse.text()}`);
       }
+      const { uploadUrl, key } = await presignedUrlResponse.json();
+
+      // 2. Upload to S3
+      const s3UploadResponse = await fetch(uploadUrl, {
+        method: 'PUT',
+        body: file,
+        headers: { 'Content-Type': file.type },
+      });
+      if (!s3UploadResponse.ok) {
+        throw new Error(`S3 upload failed: ${await s3UploadResponse.text()}`);
+      }
+
+      // 3. Notify backend to process
+      const processResponse = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/process-upload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ s3Key: key, fileName: file.name, fileType: file.type }),
+      });
+      if (!processResponse.ok) {
+        throw new Error(`Backend processing failed: ${await processResponse.text()}`);
+      }
+      const { documentId } = await processResponse.json();
+
+      return {
+        id: documentId,
+        name: file.name,
+        size: `${(file.size / 1024 / 1024).toFixed(2)} MB`,
+        type: file.type.includes('pdf') ? 'pdf' : 'image',
+        s3Key: key,
+      };
+
     } catch (error) {
-      console.error('Upload error:', error);
-      alert('Failed to upload file. Please try again.');
+      console.error('Upload process failed:', error);
+      alert(`Upload failed: ${(error as Error).message}`);
       return null;
     }
   };
@@ -57,7 +76,7 @@ export default function FileUpload() {
 
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      const uploadedFile = await uploadFileToS3(file);
+      const uploadedFile = await handleFileUploadProcess(file);
       if (uploadedFile) {
         newFiles.push(uploadedFile);
       }

@@ -49,11 +49,11 @@ function SidebarContent({
   const fetchSessions = async () => {
     try {
       setLoading(true);
-      const response = await fetch('/api/chat-sessions');
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions`);
       const data = await response.json();
 
-      if (data.status === 'success') {
-        setSessions(data.sessions);
+      if (response.ok) {
+        setSessions(data);
       } else {
         console.error('Failed to fetch sessions:', data.error);
         setSessions([]);
@@ -85,14 +85,14 @@ function SidebarContent({
 
     try {
       const response = await fetch(
-        `/api/delete-session?sessionId=${sessionId}`,
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`,
         {
           method: 'DELETE',
         }
       );
 
       const data = await response.json();
-      if (data.status === 'success') {
+      if (response.ok) {
         await fetchSessions();
         if (activeSessionId === sessionId && onSessionDeleted) {
           onSessionDeleted();

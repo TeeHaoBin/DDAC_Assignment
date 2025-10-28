@@ -73,15 +73,15 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
   };
 
   const fetchMessages = async (sessionId: string) => {
+    if (!sessionId) return;
     try {
       setLoading(true);
-      const response = await fetch(`/api/chat-messages?sessionId=${sessionId}`);
-      const data = await response.json();
-
-      if (data.status === 'success') {
-        setMessages(data.messages);
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`);
+      if (response.ok) {
+        const data = await response.json();
+        setMessages(data);
       } else {
-        console.error('Failed to fetch messages:', data.error);
+        console.error('Failed to fetch messages:', await response.text());
         setMessages([]);
       }
     } catch (error) {
@@ -92,153 +92,124 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
     }
   };
 
-  const sendMessage = async (messageText: string, sender: 'User' | 'AI' = 'User', sessionIdOverride?: string) => {
-    const sessionIdToUse = sessionIdOverride || currentSessionId;
-    if (!messageText.trim() || !sessionIdToUse) return;
-
-    const message: ChatMessage = {
-      ChatSessionId: sessionIdToUse,
-      Timestamp: new Date().toISOString(),
-      MessageId: `msg_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-      Sender: sender,
-      Message: messageText.trim(),
-      Metadata: {
-        UserId: 'current_user',
-        Intent: 'GeneralQuery',
-        IsSensitive: false
-      }
-    };
-
-    try {
-      const response = await fetch('/api/add-message', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(message),
-      });
-
-      const data = await response.json();
-      if (data.status === 'success') {
-        setMessages(prev => [...prev, message]);
-        return true;
-      } else {
-        console.error('Failed to send message:', data.error);
-        return false;
-      }
-    } catch (error) {
-      console.error('Error sending message:', error);
-      return false;
-    }
-  };
-
-  const generateAIResponse = async (userMessage: string, docId: string): Promise<string> => {
-    try {
-      const response = await fetch('http://localhost:5149/api/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          documentId: docId,
-          question: userMessage,
-        }),
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        return data.answer;
-      } else {
-        console.error('Backend API error:', data.message);
-        return `I apologize, but I'm experiencing technical difficulties. Error: ${data.message}. Please try again or consult with a healthcare professional directly.`;
-      }
-    } catch (error) {
-      console.error('Error calling backend API:', error);
-      return 'I apologize, but I\'m currently unable to respond due to technical issues. Please try again later or consult with a healthcare professional.';
-    }
-  };
-
   const handleSend = async () => {
     if (!inputValue.trim() && !selectedFile) return;
 
-    const userMessage = inputValue;
+    const userMessageText = inputValue;
     setInputValue('');
     setLoading(true);
-    setIsUploading(true);
 
-    // Create new session if none exists
     let sessionId = currentSessionId;
     if (!sessionId) {
       sessionId = `session_${Date.now()}`;
       setCurrentSessionId(sessionId);
     }
 
+    let docId = documentId;
+
     try {
-      let docId = documentId;
-
-      // Upload file to S3 if there's a selected file
       if (selectedFile) {
-        const fileUploadResult = await uploadFileToS3(selectedFile);
+        setIsUploading(true);
+        const fileUploadResult = await handleFileUpload(selectedFile);
+        setIsUploading(false);
 
-        if (!fileUploadResult.success || !fileUploadResult.documentId) {
-          alert(`File upload failed: ${fileUploadResult.error}`);
+        if (!fileUploadResult || !fileUploadResult.documentId) {
+          alert(`File upload failed: ${fileUploadResult?.error || 'Unknown error'}`);
           setLoading(false);
-          setIsUploading(false);
           return;
         }
         docId = fileUploadResult.documentId;
         setDocumentId(docId);
       }
 
-      if (!docId) {
-        alert('Please upload a document to chat with.');
-        setLoading(false);
-        setIsUploading(false);
-        return;
-      }
+      const userMessage: ChatMessage = {
+        ChatSessionId: sessionId,
+        Timestamp: new Date().toISOString(),
+        MessageId: `msg_${Date.now()}`,
+        Sender: 'User',
+        Message: userMessageText,
+      };
+      setMessages(prev => [...prev, userMessage]);
+      setSelectedFile(null);
 
-      // Prepare user message
-      let messageText = userMessage;
-      if (selectedFile) {
-        messageText = userMessage
-          ? `${userMessage}\n\n📎 Attached file: ${selectedFile.name}`
-          : `📎 Uploaded file: ${selectedFile.name}`;
-      }
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          sessionId: sessionId,
+          message: userMessageText,
+          documentId: docId,
+        }),
+      });
 
-      // Send user message, pass sessionId directly
-      const userMessageSent = await sendMessage(messageText, 'User', sessionId);
-
-      if (userMessageSent) {
-        // Clear the selected file after successful send
-        if (selectedFile) {
-          setSelectedFile(null);
-          if (fileInputRef.current) {
-            fileInputRef.current.value = '';
-          }
-        }
-
-        // Generate and send AI response
-        setTimeout(async () => {
-          try {
-            const aiResponse = await generateAIResponse(userMessage, docId!);
-            await sendMessage(aiResponse, 'AI', sessionId);
-          } catch (error) {
-            console.error('Error generating AI response:', error);
-            await sendMessage('I apologize, but I encountered an error while processing your request. Please try again.', 'AI', sessionId);
-          } finally {
-            setLoading(false);
-          }
-        }, 1000);
+      if (response.ok) {
+        const aiMessage = await response.json();
+        setMessages(prev => [...prev, aiMessage]);
       } else {
-        setLoading(false);
+        const errorData = await response.json();
+        const errorMessage = `Error: ${errorData.message || 'Failed to get AI response.'}`;
+        const aiError: ChatMessage = {
+            ChatSessionId: sessionId,
+            Timestamp: new Date().toISOString(),
+            MessageId: `msg_err_${Date.now()}`,
+            Sender: 'AI',
+            Message: errorMessage,
+        };
+        setMessages(prev => [...prev, aiError]);
       }
+
     } catch (error) {
       console.error('Send message error:', error);
       alert('Failed to send message. Please try again.');
-      setLoading(false);
     } finally {
+      setLoading(false);
       setIsUploading(false);
+    }
+  };
+
+  const handleFileUpload = async (file: File) => {
+    try {
+      // 1. Get pre-signed URL from our .NET backend
+      const presignedUrlResponse = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/upload-url?fileName=${encodeURIComponent(file.name)}&fileType=${encodeURIComponent(file.type)}`);
+      if (!presignedUrlResponse.ok) {
+        throw new Error('Failed to get pre-signed URL.');
+      }
+      const { uploadUrl, key } = await presignedUrlResponse.json();
+
+      // 2. Upload file directly to S3
+      const s3UploadResponse = await fetch(uploadUrl, {
+        method: 'PUT',
+        body: file,
+        headers: {
+          'Content-Type': file.type,
+        },
+      });
+
+      if (!s3UploadResponse.ok) {
+        throw new Error('Failed to upload file to S3.');
+      }
+
+      // 3. Notify our backend to process the file
+      const processResponse = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/process-upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ s3Key: key, fileName: file.name, fileType: file.type }),
+      });
+
+      if (!processResponse.ok) {
+        const errorData = await processResponse.json();
+        throw new Error(`Backend failed to process the file: ${errorData.error || 'Unknown backend error'}`);
+      }
+
+      return await processResponse.json();
+
+    } catch (error) {
+      console.error('File upload process failed:', error);
+      return { success: false, error: (error as Error).message };
     }
   };
 
@@ -250,32 +221,13 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
-      // Check if it's an image file
-      const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'application/pdf'];
+      const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
       if (validTypes.includes(file.type)) {
         setSelectedFile(file);
         setDocumentId(null); // Reset documentId when a new file is selected
       } else {
-        alert('Please select an image file (JPEG, PNG, GIF) or PDF document.');
+        alert('Please select an image file (JPEG, JPG, PNG or PDF) document.');
       }
-    }
-  };
-
-  const uploadFileToS3 = async (file: File): Promise<FileUploadResponse> => {
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const response = await fetch('/api/upload-s3', {
-        method: 'POST',
-        body: formData,
-      });
-
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Upload failed:', error);
-      throw error;
     }
   };
 
