@@ -6,15 +6,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import MessageContent from './MessageContent';
 
 interface ChatMessage {
-  ChatSessionId: string;
-  Timestamp: string;
-  MessageId: string;
-  Sender: 'Doctor' | 'User' | 'AI';
-  Message: string;
-  Metadata?: {
-    UserId?: string;
-    Intent?: string;
-    IsSensitive?: boolean;
+  chatSessionId: string;
+  timestamp: string;
+  messageId: string;
+  sender: 'Doctor' | 'User' | 'AI';
+  message: string;
+  metadata?: {
+    userId?: string;
+    intent?: string;
+    isSensitive?: boolean;
   };
 }
 
@@ -123,11 +123,11 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
       }
 
       const userMessage: ChatMessage = {
-        ChatSessionId: sessionId,
-        Timestamp: new Date().toISOString(),
-        MessageId: `msg_${Date.now()}`,
-        Sender: 'User',
-        Message: userMessageText,
+        chatSessionId: sessionId,
+        timestamp: new Date().toISOString(),
+        messageId: `msg_${Date.now()}`,
+        sender: 'User',
+        message: userMessageText,
       };
       setMessages(prev => [...prev, userMessage]);
       setSelectedFile(null);
@@ -151,11 +151,11 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
         const errorData = await response.json();
         const errorMessage = `Error: ${errorData.message || 'Failed to get AI response.'}`;
         const aiError: ChatMessage = {
-            ChatSessionId: sessionId,
-            Timestamp: new Date().toISOString(),
-            MessageId: `msg_err_${Date.now()}`,
-            Sender: 'AI',
-            Message: errorMessage,
+            chatSessionId: sessionId,
+            timestamp: new Date().toISOString(),
+            messageId: `msg_err_${Date.now()}`,
+            sender: 'AI',
+            message: errorMessage,
         };
         setMessages(prev => [...prev, aiError]);
       }
@@ -310,47 +310,47 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
             <AnimatePresence>
               {messages.map((message) => (
                 <motion.div
-                  key={message.MessageId}
+                  key={message.messageId}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -20 }}
                   transition={{ duration: 0.3 }}
                   className="group"
                 >
-                  <div className={`flex ${message.Sender === 'User' ? 'justify-end' : 'justify-start'} mb-6`}>
-                    <div className={`flex max-w-[85%] sm:max-w-[80%] ${message.Sender === 'User' ? 'flex-row-reverse' : 'flex-row'}`}>
+                  <div className={`flex ${message.sender === 'User' ? 'justify-end' : 'justify-start'} mb-6`}>
+                    <div className={`flex max-w-[85%] sm:max-w-[80%] ${message.sender === 'User' ? 'flex-row-reverse' : 'flex-row'}`}>
                       {/* Avatar */}
-                      <div className={`flex-shrink-0 ${message.Sender === 'User' ? 'ml-3' : 'mr-3'}`}>
+                      <div className={`flex-shrink-0 ${message.sender === 'User' ? 'ml-3' : 'mr-3'}`}>
                         <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                          message.Sender === 'User'
+                          message.sender === 'User'
                             ? 'bg-blue-500 text-white'
                             : 'bg-green-500 text-white'
                         }`}>
-                          {message.Sender === 'User' ? 'U' : 'AI'}
+                          {message.sender === 'User' ? 'U' : 'AI'}
                         </div>
                       </div>
 
                       {/* Message Content */}
                       <div className="flex-1">
                         <div className={`px-4 py-3 rounded-2xl ${
-                          message.Sender === 'User'
+                          message.sender === 'User'
                             ? 'bg-blue-500 text-white'
                             : 'bg-gray-50 text-gray-900 border border-gray-200'
                         }`}>
                           <MessageContent
-                            content={message.Message}
-                            isAI={message.Sender === 'AI'}
+                            content={message.message}
+                            isAI={message.sender === 'AI'}
                           />
-                          {message.Metadata?.IsSensitive && (
+                          {message.metadata?.isSensitive && (
                             <span className="inline-block mt-2 text-xs bg-amber-200 text-amber-800 px-2 py-1 rounded">
                               PHI
                             </span>
                           )}
                         </div>
                         <div className={`text-xs text-gray-500 mt-1 ${
-                          message.Sender === 'User' ? 'text-right' : 'text-left'
+                          message.sender === 'User' ? 'text-right' : 'text-left'
                         }`}>
-                          {formatTimestamp(message.Timestamp)}
+                          {formatTimestamp(message.timestamp)}
                         </div>
                       </div>
                     </div>
