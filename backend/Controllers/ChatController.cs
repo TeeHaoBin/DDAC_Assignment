@@ -167,7 +167,7 @@ namespace MedPal.Api.Controllers
                 systemPrompt += $"\n\nYou are also analyzing an uploaded medical document or image. Here is the context from the file:\n\n{documentContext}";
             }
 
-            var conversation = messages.Select(m => new { role = m.Sender.ToLower(), content = m.Message }).ToList();
+            var conversation = messages.Select(m => new { role = m.Sender.ToLower() == "ai" ? "assistant" : "user", content = m.Message }).ToList();
 
             var requestBody = JsonSerializer.Serialize(new
             {
