@@ -8,6 +8,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
 namespace MedPal.Api.Controllers
@@ -77,6 +78,7 @@ namespace MedPal.Api.Controllers
         [HttpPost("message")]
         public async Task<IActionResult> AddMessage([FromBody] AddMessageRequest request)
         {
+            // This is the non-streaming version. We will keep it for now.
             try
             {
                 var userMessage = await SaveMessage(request.SessionId, "User", request.Message);
@@ -102,6 +104,34 @@ namespace MedPal.Api.Controllers
             {
                 return StatusCode(500, new { message = "Failed to add message", error = ex.Message });
             }
+        }
+
+        [HttpPost("message/stream")]
+        public async Task AddMessageStream([FromBody] AddMessageRequest request, CancellationToken cancellationToken)
+        {
+            Response.ContentType = "text/plain";
+            var userMessage = await SaveMessage(request.SessionId, "User", request.Message);
+
+            string? documentContext = null;
+            if (!string.IsNullOrEmpty(request.DocumentId))
+            {
+                documentContext = await GetDocumentContext(request.DocumentId);
+            }
+
+            var history = await GetMessagesForSession(request.SessionId);
+            
+            var fullResponse = new StringBuilder();
+            await foreach (var chunk in InvokeBedrockStream(history, documentContext, cancellationToken))
+            {
+                if (!string.IsNullOrEmpty(chunk))
+                {
+                    fullResponse.Append(chunk);
+                    await Response.WriteAsync(chunk, cancellationToken);
+                    await Response.Body.FlushAsync(cancellationToken);
+                }
+            }
+
+            await SaveMessage(request.SessionId, "AI", fullResponse.ToString());
         }
 
         [HttpDelete("sessions/{sessionId}")]
@@ -134,7 +164,7 @@ namespace MedPal.Api.Controllers
             }
         }
 
-        private async Task<string> InvokeBedrock(List<ChatMessage> messages, string? documentContext)
+        private async IAsyncEnumerable<string> InvokeBedrockStream(List<ChatMessage> messages, string? documentContext, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
             var modelId = _configuration["Bedrock:ModelId"] ?? "anthropic.claude-3-5-sonnet-20240620-v1:0";
             var systemPrompt = @"You are MedPal, an AI medical assistant with deep expertise in healthcare, medicine, and medical literature. Your role is to:
@@ -177,7 +207,7 @@ namespace MedPal.Api.Controllers
                 messages = conversation
             });
 
-            var bedrockRequest = new InvokeModelRequest
+            var bedrockRequest = new InvokeModelWithResponseStreamRequest
             {
                 ModelId = modelId,
                 ContentType = "application/json",
@@ -185,9 +215,38 @@ namespace MedPal.Api.Controllers
                 Body = new MemoryStream(Encoding.UTF8.GetBytes(requestBody))
             };
 
-            var bedrockResponse = await _bedrockRuntimeClient.InvokeModelAsync(bedrockRequest);
-            var responseBody = JsonDocument.Parse(bedrockResponse.Body).RootElement;
-            return responseBody.GetProperty("content")[0].GetProperty("text").GetString() ?? "";
+            var bedrockResponse = await _bedrockRuntimeClient.InvokeModelWithResponseStreamAsync(bedrockRequest, cancellationToken);
+            var responseStream = bedrockResponse.Body;
+
+            await foreach (var responseEvent in bedrockResponse.Body)
+            {
+                if (cancellationToken.IsCancellationRequested) 
+                {
+                    break;
+                }
+
+                if (responseEvent is PayloadPart payload)
+                {
+                    var chunk = JsonDocument.Parse(payload.Bytes).RootElement;
+                    if (chunk.TryGetProperty("type", out var type) && type.GetString() == "content_block_delta")
+                    {
+                        if (chunk.TryGetProperty("delta", out var delta) && delta.TryGetProperty("text", out var text))
+                        {
+                            yield return text.GetString() ?? "";
+                        }
+                    }
+                }
+            }
+        }
+
+        private async Task<string> InvokeBedrock(List<ChatMessage> messages, string? documentContext)
+        {
+            var fullResponse = new StringBuilder();
+            await foreach (var chunk in InvokeBedrockStream(messages, documentContext, CancellationToken.None))
+            {
+                fullResponse.Append(chunk);
+            }
+            return fullResponse.ToString();
         }
 
         private async Task<string?> GetDocumentContext(string documentId)

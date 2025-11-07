@@ -129,10 +129,19 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
         sender: 'User',
         message: userMessageText,
       };
-      setMessages(prev => [...prev, userMessage]);
+
+      const aiMessagePlaceholder: ChatMessage = {
+        chatSessionId: sessionId,
+        timestamp: new Date().toISOString(),
+        messageId: `msg_ai_${Date.now()}`,
+        sender: 'AI',
+        message: '▋',
+      };
+
+      setMessages(prev => [...prev, userMessage, aiMessagePlaceholder]);
       setSelectedFile(null);
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message`, {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -144,25 +153,50 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
         }),
       });
 
-      if (response.ok) {
-        const aiMessage = await response.json();
-        setMessages(prev => [...prev, aiMessage]);
-      } else {
-        const errorData = await response.json();
-        const errorMessage = `Error: ${errorData.message || 'Failed to get AI response.'}`;
-        const aiError: ChatMessage = {
-            chatSessionId: sessionId,
-            timestamp: new Date().toISOString(),
-            messageId: `msg_err_${Date.now()}`,
-            sender: 'AI',
-            message: errorMessage,
-        };
-        setMessages(prev => [...prev, aiError]);
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
       }
+
+      const reader = response.body?.getReader();
+      if (!reader) {
+        throw new Error('Failed to get response reader');
+      }
+
+      const decoder = new TextDecoder();
+      let aiResponse = '';
+      setLoading(false);
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        aiResponse += decoder.decode(value, { stream: true });
+        setMessages(prev => prev.map(msg => 
+          msg.messageId === aiMessagePlaceholder.messageId 
+            ? { ...msg, message: aiResponse + '▋' } 
+            : msg
+        ));
+      }
+      
+      // Final update to remove the cursor
+      setMessages(prev => prev.map(msg => 
+        msg.messageId === aiMessagePlaceholder.messageId 
+          ? { ...msg, message: aiResponse } 
+          : msg
+      ));
 
     } catch (error) {
       console.error('Send message error:', error);
-      alert('Failed to send message. Please try again.');
+      const errorMessage = error instanceof Error ? error.message : 'Failed to get AI response.';
+      const aiError: ChatMessage = {
+          chatSessionId: sessionId,
+          timestamp: new Date().toISOString(),
+          messageId: `msg_err_${Date.now()}`,
+          sender: 'AI',
+          message: `Error: ${errorMessage}`,
+      };
+      setMessages(prev => prev.filter(msg => msg.messageId !== aiMessagePlaceholder.messageId));
+      setMessages(prev => [...prev, aiError]);
     } finally {
       setLoading(false);
       setIsUploading(false);
@@ -358,35 +392,6 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
                 </motion.div>
               ))}
             </AnimatePresence>
-          )}
-
-          {loading && (
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="group mb-6"
-            >
-              <div className="flex justify-start">
-                <div className="flex max-w-[80%]">
-                  <div className="flex-shrink-0 mr-3">
-                    <div className="w-8 h-8 rounded-full bg-green-500 text-white flex items-center justify-center text-sm font-medium">
-                      AI
-                    </div>
-                  </div>
-                  <div className="flex-1">
-                    <div className="bg-gray-100 text-gray-900 rounded-2xl px-4 py-3">
-                      <div className="flex items-center space-x-2">
-                        <div className="flex space-x-1">
-                          <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></div>
-                          <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-                          <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </motion.div>
           )}
 
           <div ref={messagesEndRef} />
