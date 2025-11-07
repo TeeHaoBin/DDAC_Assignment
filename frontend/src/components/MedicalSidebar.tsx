@@ -37,29 +37,35 @@ function SidebarContent({
   activeSessionId,
   onSessionDeleted,
   onClose,
-}: Omit<MedicalSidebarProps, 'isOpen' | 'onToggle'> & { onClose?: () => void }) {
+}: Omit<MedicalSidebarProps, 'isOpen' | 'onToggle'> & {
+  onClose?: () => void;
+}) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(true);
   const { open, animate } = useSidebar();
 
   useEffect(() => {
-    // fetchSessions();
+    fetchSessions();
   }, []);
 
   const fetchSessions = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions`);
-      const data = await response.json();
+      console.log('🔄 Fetching chat sessions...');
 
-      if (response.ok) {
-        setSessions(data);
-      } else {
-        console.error('Failed to fetch sessions:', data.error);
-        setSessions([]);
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/Chat/sessions`
+      );
+
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
       }
+
+      const data = await response.json();
+      console.log('✅ Chat sessions loaded:', data);
+      setSessions(data || []);
     } catch (error) {
-      console.error('Error fetching sessions:', error);
+      console.error('❌ Error fetching sessions:', error);
       setSessions([]);
     } finally {
       setLoading(false);
@@ -67,7 +73,7 @@ function SidebarContent({
   };
 
   const handleNewChat = () => {
-    // Clear active session to return to homepage state
+    // Clear active session to start fresh
     onSessionSelect('');
   };
 
@@ -85,20 +91,19 @@ function SidebarContent({
 
     try {
       const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`,
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/Chat/sessions/${sessionId}`,
         {
           method: 'DELETE',
         }
       );
 
-      const data = await response.json();
       if (response.ok) {
-        await fetchSessions();
+        await fetchSessions(); // Refresh the list
         if (activeSessionId === sessionId && onSessionDeleted) {
           onSessionDeleted();
         }
       } else {
-        console.error('Failed to delete session:', data.error);
+        console.error('Failed to delete session');
         alert('Failed to delete session. Please try again.');
       }
     } catch (error) {
@@ -114,10 +119,7 @@ function SidebarContent({
     const days = Math.floor(diff / (1000 * 60 * 60 * 24));
 
     if (days === 0) {
-      return date.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      return 'Today';
     } else if (days === 1) {
       return 'Yesterday';
     } else if (days < 7) {
@@ -161,7 +163,6 @@ function SidebarContent({
     >
       <div className="flex items-center justify-between">
         <Logo onLogoClick={handleNewChat} />
-        {/* Close button for mobile/iPad */}
         {onClose && (
           <button
             onClick={onClose}
@@ -181,42 +182,60 @@ function SidebarContent({
       </div>
 
       {/* Chat Sessions */}
-      <div className="mt-6">
+      <div className="mt-6 flex-1">
         <div className="flex items-center justify-start gap-2 py-2">
           <IconHistory className="h-6 w-6 shrink-0 text-neutral-700 dark:text-neutral-200" />
           <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-pre inline-block !p-0 !m-0">
             Chat History
           </span>
         </div>
-        <div className="mt-2 space-y-1">
+
+        <div className="mt-2 space-y-1 max-h-96 overflow-y-auto">
           {loading ? (
-            <div className="text-xs text-neutral-500 px-2">Loading...</div>
-          ) : sessions.length === 0 ? null : (
+            <div className="text-center py-4">
+              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-500 mx-auto mb-2"></div>
+              <p className="text-xs text-neutral-500">Loading chats...</p>
+            </div>
+          ) : sessions.length === 0 ? (
+            <div className="text-center py-6 text-neutral-500">
+              <IconMessageCircle className="h-8 w-8 mx-auto mb-2 opacity-50" />
+              <p className="text-xs">No chat history yet</p>
+              <p className="text-xs mt-1">Start a conversation to begin!</p>
+            </div>
+          ) : (
             sessions.map((session) => (
               <div
                 key={session.sessionId}
                 onClick={() => onSessionSelect(session.sessionId)}
                 className={cn(
-                  'group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-700',
-                  activeSessionId === session.sessionId &&
-                    'bg-neutral-200 dark:bg-neutral-700'
+                  'group flex items-center justify-between p-3 rounded-lg cursor-pointer transition-colors border border-transparent hover:border-gray-200',
+                  activeSessionId === session.sessionId
+                    ? 'bg-blue-50 border-blue-200'
+                    : 'hover:bg-gray-50'
                 )}
               >
-                <div className="flex items-center space-x-2 min-w-0 flex-1">
-                  <IconMessageCircle className="h-5 w-5 shrink-0 text-neutral-600 dark:text-neutral-300" />
+                <div className="flex items-start space-x-2 min-w-0 flex-1">
+                  <IconMessageCircle className="h-4 w-4 shrink-0 text-neutral-600 dark:text-neutral-300 mt-0.5" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-medium text-neutral-700 dark:text-neutral-200 truncate">
-                      Session {session.sessionId.slice(-6)}
+                    <div className="text-sm font-medium text-neutral-700 dark:text-neutral-200 truncate">
+                      Chat {session.sessionId.slice(-6)}
                     </div>
-                    <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
-                      {session.lastMessage.substring(0, 30)}...
+                    <div className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 line-clamp-2">
+                      {session.lastMessage
+                        .replace(/#+\s?/g, '')
+                        .substring(0, 50)}
+                      ...
                     </div>
-                    <div className="flex items-center space-x-1 mt-1">
+                    <div className="flex items-center space-x-2 mt-2">
                       <span className="text-xs text-neutral-400">
                         {formatTimestamp(session.timestamp)}
                       </span>
+                      <span className="text-xs text-neutral-400">•</span>
+                      <span className="text-xs text-neutral-400">
+                        {session.messageCount} messages
+                      </span>
                       {session.hasSensitiveData && (
-                        <IconShield className="h-4 w-4 text-amber-500" />
+                        <IconShield className="h-3 w-3 text-amber-500" />
                       )}
                     </div>
                   </div>
@@ -225,7 +244,7 @@ function SidebarContent({
                   onClick={(e) => deleteSession(session.sessionId, e)}
                   className="opacity-0 group-hover:opacity-100 p-1 hover:bg-red-100 dark:hover:bg-red-900 rounded transition-all"
                 >
-                  <IconTrash className="h-4 w-4 text-red-500" />
+                  <IconTrash className="h-3 w-3 text-red-500" />
                 </button>
               </div>
             ))
@@ -245,7 +264,6 @@ export function MedicalSidebar({
 }: MedicalSidebarProps) {
   return (
     <>
-      {/* Invisible overlay for click-outside detection on mobile/iPad */}
       {isOpen && (
         <div
           className="fixed inset-0 z-40 lg:hidden"
@@ -254,11 +272,13 @@ export function MedicalSidebar({
         />
       )}
 
-      <div className={cn(
-        'flex flex-col h-full w-full medical-sidebar',
-        'fixed inset-y-0 left-0 z-50 w-[300px] transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:inset-0 lg:z-auto',
-        isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-      )}>
+      <div
+        className={cn(
+          'flex flex-col h-full w-full medical-sidebar',
+          'fixed inset-y-0 left-0 z-50 w-[300px] transform transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:inset-0 lg:z-auto',
+          isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        )}
+      >
         <Sidebar open={true} animate={false}>
           <SidebarBody className="justify-between gap-10">
             <SidebarContent
