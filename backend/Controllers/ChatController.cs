@@ -13,8 +13,9 @@ using System.Threading.Tasks;
 
 namespace MedPal.Api.Controllers
 {
-    public record AddMessageRequest(string SessionId, string Message, string? DocumentId);
-    public record ChatMessage(string ChatSessionId, string Timestamp, string MessageId, string Sender, string Message);
+    // Updated Models to include UserId
+    public record AddMessageRequest(string? SessionId, string Message, string? DocumentId);
+    public record ChatMessage(string UserId, string Timestamp, string SessionId, string MessageId, string Sender, string Message);
     public record ChatSession(string SessionId, string LastMessage, string Timestamp, int MessageCount);
 
     [ApiController]
@@ -32,19 +33,32 @@ namespace MedPal.Api.Controllers
             _configuration = configuration;
         }
 
+        // Placeholder for getting user ID from JWT token
+        private string GetCurrentUserId() => "user_placeholder"; // TODO: Replace with actual user ID from HttpContext
+
         [HttpGet("sessions")]
         public async Task<IActionResult> GetChatSessions()
         {
             try
             {
+                var userId = GetCurrentUserId();
                 var tableName = _configuration["DynamoDB:ChatTableName"] ?? "medpal-chat";
-                var scanRequest = new ScanRequest { TableName = tableName };
-                var scanResponse = await _dynamoDbClient.ScanAsync(scanRequest);
+                
+                var queryRequest = new QueryRequest
+                {
+                    TableName = tableName,
+                    KeyConditionExpression = "UserId = :v_userId",
+                    ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+                    {
+                        { ":v_userId", new AttributeValue { S = userId } }
+                    }
+                };
 
-                var messages = scanResponse.Items.Select(ParseChatMessage).ToList();
+                var queryResponse = await _dynamoDbClient.QueryAsync(queryRequest);
+                var messages = queryResponse.Items.Select(ParseChatMessage).ToList();
 
                 var sessions = messages
-                    .GroupBy(m => m.ChatSessionId)
+                    .GroupBy(m => m.SessionId)
                     .Select(g =>
                     {
                         var lastMessage = g.OrderByDescending(m => m.Timestamp).First();
@@ -66,7 +80,8 @@ namespace MedPal.Api.Controllers
         {
             try
             {
-                var messages = await GetMessagesForSession(sessionId);
+                var userId = GetCurrentUserId();
+                var messages = await GetMessagesForSession(userId, sessionId);
                 return Ok(messages);
             }
             catch (Exception ex)
@@ -78,10 +93,12 @@ namespace MedPal.Api.Controllers
         [HttpPost("message")]
         public async Task<IActionResult> AddMessage([FromBody] AddMessageRequest request)
         {
-            // This is the non-streaming version. We will keep it for now.
             try
             {
-                var userMessage = await SaveMessage(request.SessionId, "User", request.Message);
+                var userId = GetCurrentUserId();
+                var sessionId = string.IsNullOrEmpty(request.SessionId) ? $"session_{Guid.NewGuid()}" : request.SessionId;
+
+                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message);
 
                 string? documentContext = null;
                 if (!string.IsNullOrEmpty(request.DocumentId))
@@ -93,10 +110,10 @@ namespace MedPal.Api.Controllers
                     }
                 }
 
-                var history = await GetMessagesForSession(request.SessionId);
+                var history = await GetMessagesForSession(userId, sessionId);
                 var aiResponse = await InvokeBedrock(history, documentContext);
 
-                var aiMessage = await SaveMessage(request.SessionId, "AI", aiResponse);
+                var aiMessage = await SaveMessage(userId, sessionId, "AI", aiResponse);
 
                 return Ok(aiMessage);
             }
@@ -109,29 +126,91 @@ namespace MedPal.Api.Controllers
         [HttpPost("message/stream")]
         public async Task AddMessageStream([FromBody] AddMessageRequest request, CancellationToken cancellationToken)
         {
-            Response.ContentType = "text/plain";
-            var userMessage = await SaveMessage(request.SessionId, "User", request.Message);
-
-            string? documentContext = null;
-            if (!string.IsNullOrEmpty(request.DocumentId))
+            try
             {
-                documentContext = await GetDocumentContext(request.DocumentId);
-            }
+                Response.ContentType = "text/plain";
+                var userId = GetCurrentUserId();
+                var sessionId = string.IsNullOrEmpty(request.SessionId) ? $"session_{Guid.NewGuid()}" : request.SessionId;
 
-            var history = await GetMessagesForSession(request.SessionId);
-            
-            var fullResponse = new StringBuilder();
-            await foreach (var chunk in InvokeBedrockStream(history, documentContext, cancellationToken))
-            {
-                if (!string.IsNullOrEmpty(chunk))
+                // Return the new session ID in a custom header so the client can pick it up
+                Response.Headers.Append("X-Session-Id", sessionId);
+
+                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message);
+
+                string? documentContext = null;
+                if (!string.IsNullOrEmpty(request.DocumentId))
                 {
-                    fullResponse.Append(chunk);
-                    await Response.WriteAsync(chunk, cancellationToken);
-                    await Response.Body.FlushAsync(cancellationToken);
+                    documentContext = await GetDocumentContext(request.DocumentId);
+                }
+
+                var history = await GetMessagesForSession(userId, sessionId);
+
+                var fullResponse = new StringBuilder();
+                const int maxRetries = 3;
+                int retries = 0;
+                bool success = false;
+
+                while (retries < maxRetries && !success && !cancellationToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        // Clear the response for the new attempt
+                        fullResponse.Clear();
+                        
+                        await foreach (var chunk in InvokeBedrockStream(history, documentContext, cancellationToken))
+                        {
+                            if (!string.IsNullOrEmpty(chunk))
+                            {
+                                fullResponse.Append(chunk);
+                                await Response.WriteAsync(chunk, cancellationToken);
+                                await Response.Body.FlushAsync(cancellationToken);
+                            }
+                        }
+                        success = true; // If we finish the loop without an exception, we're done.
+                    }
+                    catch (Amazon.BedrockRuntime.Model.ThrottlingException)
+                    {
+                        retries++;
+                        if (retries >= maxRetries)
+                        {
+                            throw; // Re-throw the exception if we've exhausted all retries
+                        }
+
+                        // Calculate delay with exponential backoff + some jitter
+                        var delay = TimeSpan.FromSeconds(Math.Pow(2, retries)) + TimeSpan.FromMilliseconds(new Random().Next(0, 1000));
+                        Console.WriteLine($"[WARN] Bedrock API throttled. Retrying in {delay.TotalSeconds:F1} seconds... (Attempt {retries}/{maxRetries})");
+                        await Task.Delay(delay, cancellationToken);
+                    }
+                }
+
+                try
+                {
+                    if (success)
+                    {
+                        await SaveMessage(userId, sessionId, "AI", fullResponse.ToString());
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // Log the failure to save the AI's response.
+                    // We can't send an error to the client because the response stream is already closed/completed.
+                    Console.WriteLine($"[ERROR] Failed to save AI response for session {sessionId}: {ex}");
                 }
             }
+            catch (Exception ex)
+            {
+                // Log the full exception to the server console for detailed debugging
+                Console.WriteLine($"[ERROR] in AddMessageStream: {ex}");
 
-            await SaveMessage(request.SessionId, "AI", fullResponse.ToString());
+                // Also, send a detailed error message back to the client
+                if (!Response.HasStarted)
+                {
+                    Response.ContentType = "application/json";
+                    Response.StatusCode = 500;
+                    var errorResponse = new { message = "An internal server error occurred.", error = ex.Message, details = ex.ToString() };
+                    await Response.WriteAsync(System.Text.Json.JsonSerializer.Serialize(errorResponse), cancellationToken);
+                }
+            }
         }
 
         [HttpDelete("sessions/{sessionId}")]
@@ -139,22 +218,36 @@ namespace MedPal.Api.Controllers
         {
             try
             {
-                var messages = await GetMessagesForSession(sessionId);
+                var userId = GetCurrentUserId();
+                var messages = await GetMessagesForSession(userId, sessionId);
                 var tableName = _configuration["DynamoDB:ChatTableName"] ?? "medpal-chat";
 
-                foreach (var message in messages)
+                if (!messages.Any())
                 {
-                    var deleteRequest = new DeleteItemRequest
+                    return Ok(new { message = "No messages found for this session." });
+                }
+
+                var writeRequests = messages.Select(message => new WriteRequest
+                {
+                    DeleteRequest = new DeleteRequest
                     {
-                        TableName = tableName,
                         Key = new Dictionary<string, AttributeValue>
                         {
-                            { "ChatSessionId", new AttributeValue { S = message.ChatSessionId } },
+                            { "UserId", new AttributeValue { S = userId } },
                             { "Timestamp", new AttributeValue { S = message.Timestamp } }
                         }
-                    };
-                    await _dynamoDbClient.DeleteItemAsync(deleteRequest);
-                }
+                    }
+                }).ToList();
+
+                var batchRequest = new BatchWriteItemRequest
+                {
+                    RequestItems = new Dictionary<string, List<WriteRequest>>
+                    {
+                        { tableName, writeRequests }
+                    }
+                };
+                
+                await _dynamoDbClient.BatchWriteItemAsync(batchRequest);
 
                 return Ok(new { message = $"Successfully deleted {messages.Count} messages from session {sessionId}" });
             }
@@ -270,15 +363,17 @@ namespace MedPal.Api.Controllers
             return getItemResponse.Item["extractedText"].S;
         }
 
-        private async Task<List<ChatMessage>> GetMessagesForSession(string sessionId)
+        private async Task<List<ChatMessage>> GetMessagesForSession(string userId, string sessionId)
         {
             var tableName = _configuration["DynamoDB:ChatTableName"] ?? "medpal-chat";
             var queryRequest = new QueryRequest
             {
                 TableName = tableName,
-                KeyConditionExpression = "ChatSessionId = :v_sessionId",
+                KeyConditionExpression = "UserId = :v_userId",
+                FilterExpression = "SessionId = :v_sessionId",
                 ExpressionAttributeValues = new Dictionary<string, AttributeValue>
                 {
+                    { ":v_userId", new AttributeValue { S = userId } },
                     { ":v_sessionId", new AttributeValue { S = sessionId } }
                 }
             };
@@ -286,15 +381,18 @@ namespace MedPal.Api.Controllers
             return queryResponse.Items.Select(ParseChatMessage).OrderBy(m => m.Timestamp).ToList();
         }
 
-        private async Task<ChatMessage> SaveMessage(string sessionId, string sender, string messageText)
+        private async Task<ChatMessage> SaveMessage(string userId, string sessionId, string sender, string messageText)
         {
             var tableName = _configuration["DynamoDB:ChatTableName"] ?? "medpal-chat";
-            var message = new ChatMessage(sessionId, DateTime.UtcNow.ToString("o"), Guid.NewGuid().ToString(), sender, messageText);
+            // Use a more precise timestamp to avoid collisions
+            var timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ");
+            var message = new ChatMessage(userId, timestamp, sessionId, Guid.NewGuid().ToString(), sender, messageText);
 
             var item = new Dictionary<string, AttributeValue>
             {
-                { "ChatSessionId", new AttributeValue { S = message.ChatSessionId } },
+                { "UserId", new AttributeValue { S = message.UserId } },
                 { "Timestamp", new AttributeValue { S = message.Timestamp } },
+                { "SessionId", new AttributeValue { S = message.SessionId } },
                 { "MessageId", new AttributeValue { S = message.MessageId } },
                 { "Sender", new AttributeValue { S = message.Sender } },
                 { "Message", new AttributeValue { S = message.Message } }
@@ -308,8 +406,9 @@ namespace MedPal.Api.Controllers
         private ChatMessage ParseChatMessage(Dictionary<string, AttributeValue> item)
         {
             return new ChatMessage(
-                item["ChatSessionId"].S,
+                item["UserId"].S,
                 item["Timestamp"].S,
+                item["SessionId"].S,
                 item["MessageId"].S,
                 item["Sender"].S,
                 item["Message"].S

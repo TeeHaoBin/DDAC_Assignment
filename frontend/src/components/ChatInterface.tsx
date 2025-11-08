@@ -6,28 +6,29 @@ import { motion, AnimatePresence } from 'framer-motion';
 import MessageContent from './MessageContent';
 
 interface ChatMessage {
-  chatSessionId: string;
+  userId: string;
+  sessionId: string;
   timestamp: string;
   messageId: string;
   sender: 'Doctor' | 'User' | 'AI';
   message: string;
   metadata?: {
-    userId?: string;
     intent?: string;
     isSensitive?: boolean;
   };
 }
 
 interface ChatInterfaceProps {
-  activeSessionId?: string;
+  activeSessionId: string; // Changed: No longer optional
   onSidebarToggle?: () => void;
+  onNewSession?: (sessionId: string) => void;
 }
 
 interface FileUploadResponse {
   success: boolean;
   message?: string;
   error?: string;
-  documentId?: string; // Added documentId
+  documentId?: string;
   fileName?: string;
   fileSize?: string;
   fileType?: string;
@@ -41,25 +42,23 @@ interface FileUploadResponse {
   };
 }
 
-export default function ChatInterface({ activeSessionId, onSidebarToggle }: ChatInterfaceProps) {
+export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewSession }: ChatInterfaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(false);
   const [currentSessionId, setCurrentSessionId] = useState<string>('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [documentId, setDocumentId] = useState<string | null>(null); // Added state for documentId
+  const [documentId, setDocumentId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setCurrentSessionId(activeSessionId);
     if (activeSessionId) {
-      setCurrentSessionId(activeSessionId);
       fetchMessages(activeSessionId);
     } else {
-      // Don't auto-create session, wait for user to send first message
-      setCurrentSessionId('');
       setMessages([]);
     }
   }, [activeSessionId]);
@@ -99,13 +98,8 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
     setInputValue('');
     setLoading(true);
 
-    let sessionId = currentSessionId;
-    if (!sessionId) {
-      sessionId = `session_${Date.now()}`;
-      setCurrentSessionId(sessionId);
-    }
-
     let docId = documentId;
+    let aiMessagePlaceholder: ChatMessage | null = null; // Declared outside try block
 
     try {
       if (selectedFile) {
@@ -122,16 +116,21 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
         setDocumentId(docId);
       }
 
+      const tempSessionId = currentSessionId || 'temp-session';
+      const tempMessageId = `msg_${Date.now()}`;
+
       const userMessage: ChatMessage = {
-        chatSessionId: sessionId,
+        userId: 'user_placeholder',
+        sessionId: tempSessionId,
         timestamp: new Date().toISOString(),
-        messageId: `msg_${Date.now()}`,
+        messageId: tempMessageId,
         sender: 'User',
         message: userMessageText,
       };
 
-      const aiMessagePlaceholder: ChatMessage = {
-        chatSessionId: sessionId,
+      aiMessagePlaceholder = { // Assigned inside try block
+        userId: 'user_placeholder',
+        sessionId: tempSessionId,
         timestamp: new Date().toISOString(),
         messageId: `msg_ai_${Date.now()}`,
         sender: 'AI',
@@ -147,15 +146,28 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          sessionId: sessionId,
+          sessionId: currentSessionId, // Can be null/empty for new session
           message: userMessageText,
           documentId: docId,
         }),
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
+        const errorData = await response.json();
+        const errorMessage = errorData.error || `HTTP error! status: ${response.status}`;
+        throw new Error(errorMessage);
       }
+
+      // This is the crucial part: get the session ID from the header
+      const newSessionId = response.headers.get('X-Session-Id');
+      if (newSessionId && !currentSessionId) {
+        setCurrentSessionId(newSessionId);
+        if (onNewSession) {
+          onNewSession(newSessionId);
+        }
+      }
+      
+      const finalSessionId = newSessionId || currentSessionId;
 
       const reader = response.body?.getReader();
       if (!reader) {
@@ -172,30 +184,36 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle }: Chat
 
         aiResponse += decoder.decode(value, { stream: true });
         setMessages(prev => prev.map(msg => 
-          msg.messageId === aiMessagePlaceholder.messageId 
-            ? { ...msg, message: aiResponse + '▋' } 
-            : msg
+          msg.messageId === aiMessagePlaceholder!.messageId 
+            ? { ...msg, sessionId: finalSessionId, message: aiResponse + '▋' } 
+            : msg.messageId === tempMessageId ? { ...msg, sessionId: finalSessionId } : msg
         ));
       }
       
       // Final update to remove the cursor
       setMessages(prev => prev.map(msg => 
-        msg.messageId === aiMessagePlaceholder.messageId 
-          ? { ...msg, message: aiResponse } 
+        msg.messageId === aiMessagePlaceholder!.messageId 
+          ? { ...msg, sessionId: finalSessionId, message: aiResponse } 
           : msg
       ));
 
     } catch (error) {
       console.error('Send message error:', error);
       const errorMessage = error instanceof Error ? error.message : 'Failed to get AI response.';
+      
+      // Safely remove the placeholder if it was added
+      if (aiMessagePlaceholder) {
+        setMessages(prev => prev.filter(msg => msg.messageId !== aiMessagePlaceholder!.messageId));
+      }
+
       const aiError: ChatMessage = {
-          chatSessionId: sessionId,
+          userId: 'user_placeholder',
+          sessionId: currentSessionId || 'error-session',
           timestamp: new Date().toISOString(),
           messageId: `msg_err_${Date.now()}`,
           sender: 'AI',
           message: `Error: ${errorMessage}`,
       };
-      setMessages(prev => prev.filter(msg => msg.messageId !== aiMessagePlaceholder.messageId));
       setMessages(prev => [...prev, aiError]);
     } finally {
       setLoading(false);
