@@ -11,17 +11,92 @@ interface UploadedFile {
   type: 'pdf' | 'image';
   s3Key?: string;
   url?: string;
+  status?: 'PROCESSING' | 'READY' | 'FAILED' | 'UPLOADED';
+  processedTextUrl?: string;
+  extractedText?: string;
 }
 
 const sampleFiles: UploadedFile[] = [
-  { id: '1', name: 'blood_test_results.pdf', size: '2.3 MB', type: 'pdf' },
-  { id: '2', name: 'prescription_image.jpg', size: '1.8 MB', type: 'image' }
+  { id: '1', name: 'blood_test_results.pdf', size: '2.3 MB', type: 'pdf', status: 'READY', extractedText: '' },
+  { id: '2', name: 'prescription_image.jpg', size: '1.8 MB', type: 'image', status: 'READY', extractedText: '' }
 ];
 
 export default function FileUpload() {
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>(sampleFiles);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+
+  const fetchWithTimeout = async (input: RequestInfo, init?: RequestInit, timeout = 15000) => {
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), timeout);
+    try {
+      const res = await fetch(input, { ...init, signal: controller.signal });
+      clearTimeout(id);
+      return res;
+    } catch (err) {
+      clearTimeout(id);
+      throw err;
+    }
+  };
+
+  const pollDocument = async (documentId: string) => {
+    const base = process.env.NEXT_PUBLIC_API_BASE_URL ?? '';
+    const maxAttempts = 60;
+    const intervalMs = 3000;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const resp = await fetch(`${base}/api/files/document-text?documentId=${encodeURIComponent(documentId)}`);
+        if (resp.status === 404) {
+          // Not processed yet — wait and retry
+        } else if (!resp.ok) {
+          // Treat other errors as permanent failure
+          const text = await resp.text().catch(() => '');
+          setUploadedFiles(prev => prev.map(f => f.id === documentId ? { ...f, status: 'FAILED' } : f));
+          console.error('Error polling document-text:', resp.status, text);
+          return;
+        } else {
+          const data = await resp.json();
+          const status = (data.status ?? '').toString().toLowerCase();
+          if (status === 'ready' || status === 'completed') {
+            const processedUrl = data.processedTextUrl as string | undefined;
+            setUploadedFiles(prev => prev.map(f => f.id === documentId ? { ...f, status: 'PROCESSING', processedTextUrl: processedUrl } : f));
+            if (processedUrl) {
+              try {
+                // Fetch processed text (could be JSON or plain text)
+                const fetched = await fetchWithTimeout(processedUrl, undefined, 15000);
+                const contentType = fetched.headers.get('content-type') ?? '';
+                let extracted = '';
+                if (contentType.includes('application/json')) {
+                  const json = await fetched.json().catch(() => null);
+                  extracted = json ? (typeof json === 'string' ? json : JSON.stringify(json, null, 2)) : '';
+                } else {
+                  extracted = await fetched.text().catch(() => '');
+                }
+                setUploadedFiles(prev => prev.map(f => f.id === documentId ? { ...f, status: 'READY', extractedText: extracted } : f));
+              } catch (err) {
+                console.error('Failed to fetch processed text:', err);
+                setUploadedFiles(prev => prev.map(f => f.id === documentId ? { ...f, status: 'FAILED' } : f));
+              }
+            } else {
+              // No processed URL returned but status is ready — mark ready
+              setUploadedFiles(prev => prev.map(f => f.id === documentId ? { ...f, status: 'READY' } : f));
+            }
+            return;
+          }
+          // Otherwise not ready yet - continue polling
+        }
+      } catch (err) {
+        console.warn('Polling attempt failed, retrying...', err);
+      }
+
+      // wait before next attempt
+      await new Promise(res => setTimeout(res, intervalMs));
+    }
+
+    // timed out
+    setUploadedFiles(prev => prev.map(f => f.id === documentId ? { ...f, status: 'FAILED' } : f));
+    console.warn(`Polling timed out for documentId=${documentId}`);
+  };
 
   const handleFileUploadProcess = async (file: File): Promise<UploadedFile | null> => {
     try {
@@ -53,12 +128,14 @@ export default function FileUpload() {
       }
       const { documentId } = await processResponse.json();
 
+      // Return initial file object with PROCESSING status
       return {
         id: documentId,
         name: file.name,
         size: `${(file.size / 1024 / 1024).toFixed(2)} MB`,
         type: file.type.includes('pdf') ? 'pdf' : 'image',
         s3Key: key,
+        status: 'PROCESSING',
       };
 
     } catch (error) {
@@ -79,6 +156,8 @@ export default function FileUpload() {
       const uploadedFile = await handleFileUploadProcess(file);
       if (uploadedFile) {
         newFiles.push(uploadedFile);
+        // Start polling for this file immediately (do not await)
+        pollDocument(uploadedFile.id).catch(err => console.error('Polling error:', err));
       }
     }
 
@@ -192,17 +271,49 @@ export default function FileUpload() {
                     <div>
                       <p className="text-sm font-medium text-gray-900">{file.name}</p>
                       <p className="text-xs text-gray-500">{file.size}</p>
-                      {file.s3Key && (
-                        <p className="text-xs text-green-600">✓ Uploaded to S3</p>
+                      <div className="mt-1">
+                        {file.status === 'PROCESSING' && (
+                          <div className="flex items-center space-x-2 text-xs text-gray-600">
+                            <Loader2 className="w-3 h-3 animate-spin text-blue-500" />
+                            <span>Processing (OCR)…</span>
+                          </div>
+                        )}
+                        {file.status === 'READY' && (
+                          <p className="text-xs text-green-600">✓ OCR ready</p>
+                        )}
+                        {file.status === 'FAILED' && (
+                          <p className="text-xs text-red-600">✕ Processing failed</p>
+                        )}
+                        {file.status === 'UPLOADED' && file.s3Key && (
+                          <p className="text-xs text-green-600">✓ Uploaded to S3</p>
+                        )}
+                        {!file.status && file.s3Key && (
+                          <p className="text-xs text-green-600">✓ Uploaded to S3</p>
+                        )}
+                      </div>
+                      {file.extractedText && (
+                        <pre className="mt-2 max-w-lg text-xs text-gray-700 whitespace-pre-wrap bg-white p-2 rounded border border-gray-100">{file.extractedText.slice(0, 800)}</pre>
                       )}
                     </div>
                   </div>
-                  <button
-                    onClick={() => removeFile(file.id)}
-                    className="p-1 text-gray-400 hover:text-red-500 transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center space-x-2">
+                    {file.processedTextUrl && (
+                      <a
+                        href={file.processedTextUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs px-3 py-1 bg-blue-50 text-blue-700 rounded"
+                      >
+                        Open OCR
+                      </a>
+                    )}
+                    <button
+                      onClick={() => removeFile(file.id)}
+                      className="p-1 text-gray-400 hover:text-red-500 transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
                 </motion.div>
               );
             })}
