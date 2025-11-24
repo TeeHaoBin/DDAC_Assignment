@@ -12,7 +12,7 @@
     <PackageReference Include="AWSSDK.CognitoIdentityProvider" Version="4.0.3.10" />
     <PackageReference Include="AWSSDK.DynamoDBv2" Version="4.0.9.5" />
     <PackageReference Include="AWSSDK.Extensions.NETCore.Setup" Version="4.0.3.8" />
-    <PackageReference Include="AWSSDK.S3" Version="4.0.11.1" />
+    <PackageReference Include="AWSSDK.S3" Version="4.0.13.1" />
     <PackageReference Include="AWSSDK.Textract" Version="4.0.2.9" />
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="8.0.21" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.6.2" />
