@@ -344,23 +344,60 @@ namespace MedPal.Api.Controllers
 
         private async Task<string?> GetDocumentContext(string documentId)
         {
+            Console.WriteLine($"[DEBUG] Starting to poll for documentId: {documentId}");
             var tableName = _configuration["DynamoDB:TableName"] ?? "medpal-documents";
-            var getItemRequest = new GetItemRequest
-            {
-                TableName = tableName,
-                Key = new Dictionary<string, AttributeValue>
-                {
-                    { "documentId", new AttributeValue { S = documentId } }
-                }
-            };
+            
+            var pollingTimeout = TimeSpan.FromSeconds(60);
+            var pollingInterval = TimeSpan.FromSeconds(3);
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-            var getItemResponse = await _dynamoDbClient.GetItemAsync(getItemRequest);
-            if (getItemResponse.Item.Count == 0 || !getItemResponse.Item.ContainsKey("extractedText"))
+            while (stopwatch.Elapsed < pollingTimeout)
             {
-                return null;
+                var getItemRequest = new GetItemRequest
+                {
+                    TableName = tableName,
+                    Key = new Dictionary<string, AttributeValue>
+                    {
+                        { "documentId", new AttributeValue { S = documentId } }
+                    }
+                };
+
+                var response = await _dynamoDbClient.GetItemAsync(getItemRequest);
+
+                if (response.Item != null && response.Item.Count > 0)
+                {
+                    if (response.Item.TryGetValue("status", out var statusAttr))
+                    {
+                        Console.WriteLine($"[DEBUG] Polling... Current status for {documentId} is {statusAttr.S}");
+                        switch (statusAttr.S)
+                        {
+                            case "READY":
+                                if (response.Item.TryGetValue("extractedText", out var textAttr) && textAttr.S != null)
+                                {
+                                    Console.WriteLine($"[DEBUG] Document {documentId} is READY. Returning extracted text.");
+                                    return textAttr.S;
+                                }
+                                return "Error: Document is ready but the extracted text is missing.";
+
+                            case "PROCESSING":
+                                // Continue polling
+                                break;
+
+                            case "FAILED":
+                            case "FAILED_SIZE_LIMIT":
+                                return "Error: The processing of the document has failed.";
+                            
+                            default:
+                                return "Error: The document is in an unknown state.";
+                        }
+                    }
+                }
+                // If item is not found yet, continue polling as it might be in the process of being created.
+
+                await Task.Delay(pollingInterval);
             }
 
-            return getItemResponse.Item["extractedText"].S;
+            return "Error: Timed out waiting for the document to be processed. Please try again later.";
         }
 
         private async Task<List<ChatMessage>> GetMessagesForSession(string userId, string sessionId)
