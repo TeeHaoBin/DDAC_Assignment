@@ -42,7 +42,11 @@ interface FileUploadResponse {
   };
 }
 
-export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewSession }: ChatInterfaceProps) {
+export default function ChatInterface({
+  activeSessionId,
+  onSidebarToggle,
+  onNewSession,
+}: ChatInterfaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(false);
@@ -75,7 +79,9 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     if (!sessionId) return;
     try {
       setLoading(true);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`);
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`
+      );
       if (response.ok) {
         const data = await response.json();
         setMessages(data);
@@ -99,26 +105,38 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     setLoading(true);
 
     let docId = documentId;
-    let aiMessagePlaceholder: ChatMessage | null = null; // Declared outside try block
+    let uploadedFileInfo = null;
+    let aiMessagePlaceholder: ChatMessage | null = null;
 
     try {
+      // Handle file upload first
       if (selectedFile) {
         setIsUploading(true);
         const fileUploadResult = await handleFileUpload(selectedFile);
         setIsUploading(false);
 
         if (!fileUploadResult || !fileUploadResult.documentId) {
-          alert(`File upload failed: ${fileUploadResult?.error || 'Unknown error'}`);
+          alert(
+            `File upload failed: ${fileUploadResult?.error || 'Unknown error'}`
+          );
           setLoading(false);
           return;
         }
         docId = fileUploadResult.documentId;
         setDocumentId(docId);
+
+        // Store file info to attach to message
+        uploadedFileInfo = {
+          documentId: docId,
+          fileName: fileUploadResult.fileName || selectedFile.name,
+          fileType: selectedFile.type,
+        };
       }
 
       const tempSessionId = currentSessionId || 'temp-session';
       const tempMessageId = `msg_${Date.now()}`;
 
+      // Create user message WITH attachment info
       const userMessage: ChatMessage = {
         userId: 'user_placeholder',
         sessionId: tempSessionId,
@@ -126,9 +144,10 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         messageId: tempMessageId,
         sender: 'User',
         message: userMessageText,
+        attachments: uploadedFileInfo ? [uploadedFileInfo] : undefined, // Add this!
       };
 
-      aiMessagePlaceholder = { // Assigned inside try block
+      aiMessagePlaceholder = {
         userId: 'user_placeholder',
         sessionId: tempSessionId,
         timestamp: new Date().toISOString(),
@@ -137,24 +156,28 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         message: '▋',
       };
 
-      setMessages(prev => [...prev, userMessage, aiMessagePlaceholder]);
+      setMessages((prev) => [...prev, userMessage, aiMessagePlaceholder]);
       setSelectedFile(null);
 
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          sessionId: currentSessionId, // Can be null/empty for new session
-          message: userMessageText,
-          documentId: docId,
-        }),
-      });
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            sessionId: currentSessionId,
+            message: userMessageText,
+            documentId: docId, // This is already being sent
+          }),
+        }
+      );
 
       if (!response.ok) {
         const errorData = await response.json();
-        const errorMessage = errorData.error || `HTTP error! status: ${response.status}`;
+        const errorMessage =
+          errorData.error || `HTTP error! status: ${response.status}`;
         throw new Error(errorMessage);
       }
 
@@ -166,7 +189,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
           onNewSession(newSessionId);
         }
       }
-      
+
       const finalSessionId = newSessionId || currentSessionId;
 
       const reader = response.body?.getReader();
@@ -183,38 +206,48 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         if (done) break;
 
         aiResponse += decoder.decode(value, { stream: true });
-        setMessages(prev => prev.map(msg => 
-          msg.messageId === aiMessagePlaceholder!.messageId 
-            ? { ...msg, sessionId: finalSessionId, message: aiResponse + '▋' } 
-            : msg.messageId === tempMessageId ? { ...msg, sessionId: finalSessionId } : msg
-        ));
+        setMessages((prev) =>
+          prev.map((msg) =>
+            msg.messageId === aiMessagePlaceholder!.messageId
+              ? { ...msg, sessionId: finalSessionId, message: aiResponse + '▋' }
+              : msg.messageId === tempMessageId
+              ? { ...msg, sessionId: finalSessionId }
+              : msg
+          )
+        );
       }
-      
-      // Final update to remove the cursor
-      setMessages(prev => prev.map(msg => 
-        msg.messageId === aiMessagePlaceholder!.messageId 
-          ? { ...msg, sessionId: finalSessionId, message: aiResponse } 
-          : msg
-      ));
 
+      // Final update to remove the cursor
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.messageId === aiMessagePlaceholder!.messageId
+            ? { ...msg, sessionId: finalSessionId, message: aiResponse }
+            : msg
+        )
+      );
     } catch (error) {
       console.error('Send message error:', error);
-      const errorMessage = error instanceof Error ? error.message : 'Failed to get AI response.';
-      
+      const errorMessage =
+        error instanceof Error ? error.message : 'Failed to get AI response.';
+
       // Safely remove the placeholder if it was added
       if (aiMessagePlaceholder) {
-        setMessages(prev => prev.filter(msg => msg.messageId !== aiMessagePlaceholder!.messageId));
+        setMessages((prev) =>
+          prev.filter(
+            (msg) => msg.messageId !== aiMessagePlaceholder!.messageId
+          )
+        );
       }
 
       const aiError: ChatMessage = {
-          userId: 'user_placeholder',
-          sessionId: currentSessionId || 'error-session',
-          timestamp: new Date().toISOString(),
-          messageId: `msg_err_${Date.now()}`,
-          sender: 'AI',
-          message: `Error: ${errorMessage}`,
+        userId: 'user_placeholder',
+        sessionId: currentSessionId || 'error-session',
+        timestamp: new Date().toISOString(),
+        messageId: `msg_err_${Date.now()}`,
+        sender: 'AI',
+        message: `Error: ${errorMessage}`,
       };
-      setMessages(prev => [...prev, aiError]);
+      setMessages((prev) => [...prev, aiError]);
     } finally {
       setLoading(false);
       setIsUploading(false);
@@ -226,20 +259,29 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     formData.append('file', file);
 
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
+      const apiUrl =
+        process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
       const response = await fetch(`${apiUrl}/api/files/upload`, {
         method: 'POST',
         body: formData,
       });
 
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: 'Backend returned a non-JSON error response.' }));
-        throw new Error(errorData.error || `File upload failed with status: ${response.status}`);
+        const errorData = await response.json().catch(() => ({
+          error: 'Backend returned a non-JSON error response.',
+        }));
+        throw new Error(
+          errorData.error ||
+            `File upload failed with status: ${response.status}`
+        );
       }
 
       const result = await response.json();
-      return { success: true, documentId: result.documentId, fileName: file.name };
-
+      return {
+        success: true,
+        documentId: result.documentId,
+        fileName: file.name,
+      };
     } catch (error) {
       console.error('File upload process failed:', error);
       return { success: false, error: (error as Error).message };
@@ -254,7 +296,12 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
   const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) {
-      const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+      const validTypes = [
+        'image/jpeg',
+        'image/jpg',
+        'image/png',
+        'application/pdf',
+      ];
       if (validTypes.includes(file.type)) {
         setSelectedFile(file);
         setDocumentId(null); // Reset documentId when a new file is selected
@@ -288,7 +335,13 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     const files = Array.from(e.dataTransfer.files);
     if (files.length > 0) {
       const file = files[0];
-      const validTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'application/pdf'];
+      const validTypes = [
+        'image/jpeg',
+        'image/jpg',
+        'image/png',
+        'image/gif',
+        'application/pdf',
+      ];
       if (validTypes.includes(file.type)) {
         setSelectedFile(file);
         setDocumentId(null); // Reset documentId when a new file is selected
@@ -350,26 +403,79 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
                   transition={{ duration: 0.3 }}
                   className="group"
                 >
-                  <div className={`flex ${message.sender === 'User' ? 'justify-end' : 'justify-start'} mb-6`}>
-                    <div className={`flex max-w-[85%] sm:max-w-[80%] ${message.sender === 'User' ? 'flex-row-reverse' : 'flex-row'}`}>
+                  <div
+                    className={`flex ${
+                      message.sender === 'User'
+                        ? 'justify-end'
+                        : 'justify-start'
+                    } mb-6`}
+                  >
+                    <div
+                      className={`flex max-w-[85%] sm:max-w-[80%] ${
+                        message.sender === 'User'
+                          ? 'flex-row-reverse'
+                          : 'flex-row'
+                      }`}
+                    >
                       {/* Avatar */}
-                      <div className={`flex-shrink-0 ${message.sender === 'User' ? 'ml-3' : 'mr-3'}`}>
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                          message.sender === 'User'
-                            ? 'bg-blue-500 text-white'
-                            : 'bg-green-500 text-white'
-                        }`}>
+                      <div
+                        className={`flex-shrink-0 ${
+                          message.sender === 'User' ? 'ml-3' : 'mr-3'
+                        }`}
+                      >
+                        <div
+                          className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
+                            message.sender === 'User'
+                              ? 'bg-blue-500 text-white'
+                              : 'bg-green-500 text-white'
+                          }`}
+                        >
                           {message.sender === 'User' ? 'U' : 'AI'}
                         </div>
                       </div>
 
                       {/* Message Content */}
                       <div className="flex-1">
-                        <div className={`px-4 py-3 rounded-2xl ${
-                          message.sender === 'User'
-                            ? 'bg-blue-500 text-white'
-                            : 'bg-gray-50 text-gray-900 border border-gray-200'
-                        }`}>
+                        {/* Show attachments ABOVE the message text */}
+                        {message.attachments &&
+                          message.attachments.length > 0 && (
+                            <div className="mb-2">
+                              {message.attachments.map((attachment, idx) => (
+                                <div
+                                  key={idx}
+                                  className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs ${
+                                    message.sender === 'User'
+                                      ? 'bg-blue-400 text-white'
+                                      : 'bg-gray-200 text-gray-700'
+                                  }`}
+                                >
+                                  <Upload className="w-3 h-3" />
+                                  <span className="font-medium">
+                                    {attachment.fileName}
+                                  </span>
+                                  {attachment.fileType.includes('pdf') && (
+                                    <span className="text-xs opacity-75">
+                                      PDF
+                                    </span>
+                                  )}
+                                  {attachment.fileType.includes('image') && (
+                                    <span className="text-xs opacity-75">
+                                      Image
+                                    </span>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                        {/* Message text */}
+                        <div
+                          className={`px-4 py-3 rounded-2xl ${
+                            message.sender === 'User'
+                              ? 'bg-blue-500 text-white'
+                              : 'bg-gray-50 text-gray-900 border border-gray-200'
+                          }`}
+                        >
                           <MessageContent
                             content={message.message}
                             isAI={message.sender === 'AI'}
@@ -380,9 +486,13 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
                             </span>
                           )}
                         </div>
-                        <div className={`text-xs text-gray-500 mt-1 ${
-                          message.sender === 'User' ? 'text-right' : 'text-left'
-                        }`}>
+                        <div
+                          className={`text-xs text-gray-500 mt-1 ${
+                            message.sender === 'User'
+                              ? 'text-right'
+                              : 'text-left'
+                          }`}
+                        >
                           {formatTimestamp(message.timestamp)}
                         </div>
                       </div>
@@ -396,7 +506,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
           <div ref={messagesEndRef} />
         </div>
       </div>
-      
+
       {/* Input Area */}
       <div className="border-t border-gray-200 bg-white">
         <div className="max-w-3xl mx-auto px-4 py-4 sm:px-6">
@@ -406,7 +516,9 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
               <div className="flex items-center justify-between">
                 <div className="flex items-center space-x-2">
                   <Upload className="w-4 h-4 text-blue-600" />
-                  <span className="text-sm text-blue-800 font-medium">{selectedFile.name}</span>
+                  <span className="text-sm text-blue-800 font-medium">
+                    {selectedFile.name}
+                  </span>
                   <span className="text-xs text-blue-600">
                     ({(selectedFile.size / 1024).toFixed(1)} KB)
                   </span>
@@ -450,7 +562,9 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
                 }`}
                 title="Upload document or image (drag & drop supported)"
               >
-                <Upload className={`w-4 h-4 ${isDragOver ? 'animate-bounce' : ''}`} />
+                <Upload
+                  className={`w-4 h-4 ${isDragOver ? 'animate-bounce' : ''}`}
+                />
               </button>
               <textarea
                 value={inputValue}
@@ -458,7 +572,12 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
                 placeholder="Message MedPal..."
                 className="flex-1 px-3 py-2 bg-transparent border-0 resize-none focus:outline-none text-sm min-h-[40px] max-h-32"
                 onKeyPress={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !loading && !isUploading) {
+                  if (
+                    e.key === 'Enter' &&
+                    !e.shiftKey &&
+                    !loading &&
+                    !isUploading
+                  ) {
                     e.preventDefault();
                     handleSend();
                   }
@@ -467,17 +586,22 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
                 rows={1}
                 style={{
                   height: 'auto',
-                  minHeight: '40px'
+                  minHeight: '40px',
                 }}
                 onInput={(e) => {
                   const target = e.target as HTMLTextAreaElement;
                   target.style.height = 'auto';
-                  target.style.height = Math.min(target.scrollHeight, 128) + 'px';
+                  target.style.height =
+                    Math.min(target.scrollHeight, 128) + 'px';
                 }}
               />
               <button
                 onClick={handleSend}
-                disabled={loading || isUploading || (!inputValue.trim() && !selectedFile)}
+                disabled={
+                  loading ||
+                  isUploading ||
+                  (!inputValue.trim() && !selectedFile)
+                }
                 className="p-2 bg-blue-500 text-white rounded-xl hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Send className="w-4 h-4" />
