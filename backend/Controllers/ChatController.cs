@@ -178,7 +178,7 @@ namespace MedPal.Api.Controllers
                 var history = await GetMessagesForSession(userId, sessionId);
 
                 var fullResponse = new StringBuilder();
-                const int maxRetries = 3;
+                const int maxRetries = 5;
                 int retries = 0;
                 bool success = false;
 
