@@ -4,13 +4,10 @@ import { useState } from "react";
 import MedicalSidebarLayout from "@/components/layouts/MedicalSidebarLayout";
 import {
   IconSettings,
-  IconUser,
   IconBell,
   IconShield,
   IconPalette,
   IconLanguage,
-  IconMoon,
-  IconSun,
 } from "@tabler/icons-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
@@ -59,14 +56,12 @@ export default function SettingsPage() {
 
               <button
                 onClick={toggleTheme}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  theme === "dark" ? "bg-blue-600" : "bg-gray-200"
-                }`}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${theme === "dark" ? "bg-blue-600" : "bg-gray-200"
+                  }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    theme === "dark" ? "translate-x-6" : "translate-x-1"
-                  }`}
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${theme === "dark" ? "translate-x-6" : "translate-x-1"
+                    }`}
                 />
               </button>
             </div>
@@ -93,14 +88,12 @@ export default function SettingsPage() {
 
               <button
                 onClick={() => setNotifications(!notifications)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  notifications ? "bg-blue-600" : "bg-gray-200"
-                }`}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${notifications ? "bg-blue-600" : "bg-gray-200"
+                  }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    notifications ? "translate-x-6" : "translate-x-1"
-                  }`}
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${notifications ? "translate-x-6" : "translate-x-1"
+                    }`}
                 />
               </button>
             </div>
@@ -108,7 +101,7 @@ export default function SettingsPage() {
 
           {/* Language */}
           <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6">
-            <div className="flex items-center space-X-3 mb-4">
+            <div className="flex items-center space-x-3 mb-4">
               <IconLanguage className="w-5 h-5 text-gray-600 dark:text-gray-400" />
               <h2 className="text-lg font-medium text-gray-900 dark:text-white">
                 Language & Region
@@ -149,14 +142,12 @@ export default function SettingsPage() {
 
               <button
                 onClick={() => setAutoSave(!autoSave)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                  autoSave ? "bg-blue-600" : "bg-gray-200"
-                }`}
+                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${autoSave ? "bg-blue-600" : "bg-gray-200"
+                  }`}
               >
                 <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                    autoSave ? "translate-x-6" : "translate-x-1"
-                  }`}
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${autoSave ? "translate-x-6" : "translate-x-1"
+                    }`}
                 />
               </button>
             </div>

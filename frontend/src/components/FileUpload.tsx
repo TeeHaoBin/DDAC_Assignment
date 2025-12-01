@@ -20,7 +20,7 @@ export default function FileUpload() {
   const [isUploading, setIsUploading] = useState(false);
   const { accessToken } = useAuth();
 
-  const handleFileUploadProcess = async (file: File): Promise<UploadedFile | null> => {
+  const handleFileUploadProcess = useCallback(async (file: File): Promise<UploadedFile | null> => {
     try {
       // 1. Get pre-signed URL
       const presignedUrlResponse = await fetch(
@@ -84,9 +84,9 @@ export default function FileUpload() {
       alert(`Upload failed: ${(error as Error).message}`);
       return null;
     }
-  };
+  }, [accessToken]);
 
-  const handleFileUpload = async (files: FileList | null) => {
+  const handleFileUpload = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
     setIsUploading(true);
@@ -103,7 +103,7 @@ export default function FileUpload() {
     }
 
     setIsUploading(false);
-  };
+  }, [handleFileUploadProcess]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -120,7 +120,7 @@ export default function FileUpload() {
     setIsDragOver(false);
     const files = e.dataTransfer.files;
     await handleFileUpload(files);
-  }, []);
+  }, [handleFileUpload]);
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -171,11 +171,10 @@ export default function FileUpload() {
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`relative border-2 border-dashed rounded-lg p-8 text-center transition-all ${
-          isDragOver
-            ? 'border-blue-400 bg-blue-50'
-            : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
-        }`}
+        className={`relative border-2 border-dashed rounded-lg p-8 text-center transition-all ${isDragOver
+          ? 'border-blue-400 bg-blue-50'
+          : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
+          }`}
         whileHover={{ scale: 1.02 }}
         transition={{ duration: 0.2 }}
       >
@@ -188,9 +187,8 @@ export default function FileUpload() {
             <Loader2 className="mx-auto h-12 w-12 mb-4 text-blue-500 animate-spin" />
           ) : (
             <Upload
-              className={`mx-auto h-12 w-12 mb-4 ${
-                isDragOver ? 'text-blue-500' : 'text-gray-400'
-              }`}
+              className={`mx-auto h-12 w-12 mb-4 ${isDragOver ? 'text-blue-500' : 'text-gray-400'
+                }`}
             />
           )}
         </motion.div>

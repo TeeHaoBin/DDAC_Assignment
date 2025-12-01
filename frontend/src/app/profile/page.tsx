@@ -2,12 +2,12 @@
 
 import { useState } from "react";
 import MedicalSidebarLayout from "@/components/layouts/MedicalSidebarLayout";
-import { IconUser, IconEdit, IconLocation, IconShield, IconActivity, IconClock } from "@tabler/icons-react";
+import { IconUser, IconEdit, IconLocation, IconShield } from "@tabler/icons-react";
 import Image from "next/image";
 
 export default function ProfilePage() {
   const [isEditing, setIsEditing] = useState(false);
-  const [profileData, setProfileData] = useState({
+  const [profileData] = useState({
     name: "John Doe",
     email: "john.doe@example.com",
     phone: "+60 12-345 6789",
@@ -19,13 +19,6 @@ export default function ProfilePage() {
     medications: "None",
     conditions: "None",
   });
-
-  const activityData = [
-    { date: "2024-01-15", action: "Started new chat session", details: "Discussed symptoms related to fever" },
-    { date: "2024-01-14", action: "Uploaded medical document", details: "Blood test results from January 2024" },
-    { date: "2024-01-12", action: "Updated profile information", details: "Added emergency contact details" },
-    { date: "2024-01-10", action: "Chat session completed", details: "Received medication guidance" },
-  ];
 
   return (
     <MedicalSidebarLayout>

@@ -25,23 +25,7 @@ interface ChatInterfaceProps {
 }
 
 
-interface FileUploadResponse {
-  success: boolean;
-  message?: string;
-  error?: string;
-  documentId?: string;
-  fileName?: string;
-  fileSize?: string;
-  fileType?: string;
-  fileUrl?: string;
-  s3Key?: string;
-  documentProcessing?: {
-    success: boolean;
-    extractedText?: string;
-    documentType?: string;
-    error?: string;
-  };
-}
+
 
 export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewSession }: ChatInterfaceProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -138,8 +122,8 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         message: '▋',
       };
 
-      setMessages(prev => [...prev,userMessage,...(aiMessagePlaceholder ? [aiMessagePlaceholder] : []),
-]);
+      setMessages(prev => [...prev, userMessage, ...(aiMessagePlaceholder ? [aiMessagePlaceholder] : []),
+      ]);
 
       setSelectedFile(null);
 
@@ -169,7 +153,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
           onNewSession(newSessionId);
         }
       }
-      
+
       const finalSessionId = newSessionId || currentSessionId;
 
       const reader = response.body?.getReader();
@@ -186,36 +170,36 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         if (done) break;
 
         aiResponse += decoder.decode(value, { stream: true });
-        setMessages(prev => prev.map(msg => 
-          msg.messageId === aiMessagePlaceholder!.messageId 
-            ? { ...msg, sessionId: finalSessionId, message: aiResponse + '▋' } 
+        setMessages(prev => prev.map(msg =>
+          msg.messageId === aiMessagePlaceholder!.messageId
+            ? { ...msg, sessionId: finalSessionId, message: aiResponse + '▋' }
             : msg.messageId === tempMessageId ? { ...msg, sessionId: finalSessionId } : msg
         ));
       }
-      
+
       // Final update to remove the cursor
-      setMessages(prev => prev.map(msg => 
-        msg.messageId === aiMessagePlaceholder!.messageId 
-          ? { ...msg, sessionId: finalSessionId, message: aiResponse } 
+      setMessages(prev => prev.map(msg =>
+        msg.messageId === aiMessagePlaceholder!.messageId
+          ? { ...msg, sessionId: finalSessionId, message: aiResponse }
           : msg
       ));
 
     } catch (error) {
       console.error('Send message error:', error);
       const errorMessage = error instanceof Error ? error.message : 'Failed to get AI response.';
-      
+
       // Safely remove the placeholder if it was added
       if (aiMessagePlaceholder) {
         setMessages(prev => prev.filter(msg => msg.messageId !== aiMessagePlaceholder!.messageId));
       }
 
       const aiError: ChatMessage = {
-          userId: 'user_placeholder',
-          sessionId: currentSessionId || 'error-session',
-          timestamp: new Date().toISOString(),
-          messageId: `msg_err_${Date.now()}`,
-          sender: 'AI',
-          message: `Error: ${errorMessage}`,
+        userId: 'user_placeholder',
+        sessionId: currentSessionId || 'error-session',
+        timestamp: new Date().toISOString(),
+        messageId: `msg_err_${Date.now()}`,
+        sender: 'AI',
+        message: `Error: ${errorMessage}`,
       };
       setMessages(prev => [...prev, aiError]);
     } finally {
@@ -376,22 +360,20 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
                     <div className={`flex max-w-[85%] sm:max-w-[80%] ${message.sender === 'User' ? 'flex-row-reverse' : 'flex-row'}`}>
                       {/* Avatar */}
                       <div className={`flex-shrink-0 ${message.sender === 'User' ? 'ml-3' : 'mr-3'}`}>
-                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${
-                          message.sender === 'User'
-                            ? 'bg-blue-500 text-white'
-                            : 'bg-green-500 text-white'
-                        }`}>
+                        <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium ${message.sender === 'User'
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-green-500 text-white'
+                          }`}>
                           {message.sender === 'User' ? 'U' : 'AI'}
                         </div>
                       </div>
 
                       {/* Message Content */}
                       <div className="flex-1">
-                        <div className={`px-4 py-3 rounded-2xl ${
-                          message.sender === 'User'
-                            ? 'bg-blue-500 text-white'
-                            : 'bg-gray-50 text-gray-900 border border-gray-200'
-                        }`}>
+                        <div className={`px-4 py-3 rounded-2xl ${message.sender === 'User'
+                          ? 'bg-blue-500 text-white'
+                          : 'bg-gray-50 text-gray-900 border border-gray-200'
+                          }`}>
                           <MessageContent
                             content={message.message}
                             isAI={message.sender === 'AI'}
@@ -402,9 +384,8 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
                             </span>
                           )}
                         </div>
-                        <div className={`text-xs text-gray-500 mt-1 ${
-                          message.sender === 'User' ? 'text-right' : 'text-left'
-                        }`}>
+                        <div className={`text-xs text-gray-500 mt-1 ${message.sender === 'User' ? 'text-right' : 'text-left'
+                          }`}>
                           {formatTimestamp(message.timestamp)}
                         </div>
                       </div>
@@ -418,7 +399,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
           <div ref={messagesEndRef} />
         </div>
       </div>
-      
+
       {/* Input Area */}
       <div className="border-t border-gray-200 bg-white">
         <div className="max-w-3xl mx-auto px-4 py-4 sm:px-6">
@@ -465,11 +446,10 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
-                className={`p-2 rounded-xl transition-all duration-200 ${
-                  isDragOver
-                    ? 'bg-blue-100 text-blue-600 border-2 border-blue-300 border-dashed scale-110'
-                    : 'text-gray-500 hover:text-gray-700 hover:bg-gray-200'
-                }`}
+                className={`p-2 rounded-xl transition-all duration-200 ${isDragOver
+                  ? 'bg-blue-100 text-blue-600 border-2 border-blue-300 border-dashed scale-110'
+                  : 'text-gray-500 hover:text-gray-700 hover:bg-gray-200'
+                  }`}
                 title="Upload document or image (drag & drop supported)"
               >
                 <Upload className={`w-4 h-4 ${isDragOver ? 'animate-bounce' : ''}`} />

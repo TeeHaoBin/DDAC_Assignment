@@ -8,7 +8,7 @@ export default function ConfirmSignupPage() {
   const [code, setCode] = useState("");
   const [message, setMessage] = useState("");
 
-  const handleConfirm = async (e: any) => {
+  const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const res = await fetch(`${API_BASE}/auth/confirm`, {
