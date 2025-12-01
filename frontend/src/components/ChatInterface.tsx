@@ -19,10 +19,11 @@ interface ChatMessage {
 }
 
 interface ChatInterfaceProps {
-  activeSessionId: string; // Changed: No longer optional
+  activeSessionId?: string; // ✅ now optional
   onSidebarToggle?: () => void;
   onNewSession?: (sessionId: string) => void;
 }
+
 
 interface FileUploadResponse {
   success: boolean;
@@ -55,7 +56,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    setCurrentSessionId(activeSessionId);
+    setCurrentSessionId(activeSessionId || '');
     if (activeSessionId) {
       fetchMessages(activeSessionId);
     } else {
@@ -137,7 +138,9 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         message: '▋',
       };
 
-      setMessages(prev => [...prev, userMessage, aiMessagePlaceholder]);
+      setMessages(prev => [...prev,userMessage,...(aiMessagePlaceholder ? [aiMessagePlaceholder] : []),
+]);
+
       setSelectedFile(null);
 
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {

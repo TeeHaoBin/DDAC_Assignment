@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { Upload, FileText, X, Camera, Scan, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useAuth } from "@/contexts/AuthContext";
 
 interface UploadedFile {
   id: string;
@@ -13,24 +14,29 @@ interface UploadedFile {
   url?: string;
 }
 
-const sampleFiles: UploadedFile[] = [
-  { id: '1', name: 'blood_test_results.pdf', size: '2.3 MB', type: 'pdf' },
-  { id: '2', name: 'prescription_image.jpg', size: '1.8 MB', type: 'image' }
-];
-
 export default function FileUpload() {
-  const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>(sampleFiles);
+  const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const { accessToken } = useAuth();
 
   const handleFileUploadProcess = async (file: File): Promise<UploadedFile | null> => {
     try {
       // 1. Get pre-signed URL
-      const presignedUrlResponse = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/upload-url?fileName=${encodeURIComponent(file.name)}&fileType=${encodeURIComponent(file.type)}`);
+      const presignedUrlResponse = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/upload-url?fileName=${encodeURIComponent(file.name)}&fileType=${encodeURIComponent(file.type)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      );
+
       if (!presignedUrlResponse.ok) {
         throw new Error(`Failed to get pre-signed URL: ${await presignedUrlResponse.text()}`);
       }
-      const { uploadUrl, key } = await presignedUrlResponse.json();
+
+      const { uploadUrl, key, documentId } = await presignedUrlResponse.json();
 
       // 2. Upload to S3
       const s3UploadResponse = await fetch(uploadUrl, {
@@ -38,29 +44,41 @@ export default function FileUpload() {
         body: file,
         headers: { 'Content-Type': file.type },
       });
+
       if (!s3UploadResponse.ok) {
         throw new Error(`S3 upload failed: ${await s3UploadResponse.text()}`);
       }
 
       // 3. Notify backend to process
-      const processResponse = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/process-upload`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ s3Key: key, fileName: file.name, fileType: file.type }),
-      });
+      const processResponse = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/process-upload`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            s3Key: key,
+            fileName: file.name,
+            fileType: file.type,
+          }),
+        }
+      );
+
       if (!processResponse.ok) {
         throw new Error(`Backend processing failed: ${await processResponse.text()}`);
       }
-      const { documentId } = await processResponse.json();
+
+      const { documentId: finalDocId } = await processResponse.json();
 
       return {
-        id: documentId,
+        id: finalDocId || documentId,
         name: file.name,
         size: `${(file.size / 1024 / 1024).toFixed(2)} MB`,
         type: file.type.includes('pdf') ? 'pdf' : 'image',
         s3Key: key,
       };
-
     } catch (error) {
       console.error('Upload process failed:', error);
       alert(`Upload failed: ${(error as Error).message}`);
@@ -77,9 +95,7 @@ export default function FileUpload() {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       const uploadedFile = await handleFileUploadProcess(file);
-      if (uploadedFile) {
-        newFiles.push(uploadedFile);
-      }
+      if (uploadedFile) newFiles.push(uploadedFile);
     }
 
     if (newFiles.length > 0) {
@@ -109,7 +125,7 @@ export default function FileUpload() {
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     await handleFileUpload(files);
-    e.target.value = ''; // Reset input
+    e.target.value = '';
   };
 
   const removeFile = (id: string) => {
@@ -120,8 +136,37 @@ export default function FileUpload() {
     return type === 'pdf' ? FileText : Camera;
   };
 
+  // NEW: OCR Processing Handler
+  const handleOcrProcess = async () => {
+    try {
+      const response = await fetch(
+        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/run-ocr`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({
+            documents: uploadedFiles.map(f => f.s3Key),
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error(await response.text());
+      }
+
+      alert('OCR processing started successfully!');
+    } catch (error) {
+      console.error(error);
+      alert(`OCR failed: ${(error as Error).message}`);
+    }
+  };
+
   return (
     <div className="space-y-6">
+      {/* Upload Box */}
       <motion.div
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -142,25 +187,28 @@ export default function FileUpload() {
           {isUploading ? (
             <Loader2 className="mx-auto h-12 w-12 mb-4 text-blue-500 animate-spin" />
           ) : (
-            <Upload className={`mx-auto h-12 w-12 mb-4 ${
-              isDragOver ? 'text-blue-500' : 'text-gray-400'
-            }`} />
+            <Upload
+              className={`mx-auto h-12 w-12 mb-4 ${
+                isDragOver ? 'text-blue-500' : 'text-gray-400'
+              }`}
+            />
           )}
         </motion.div>
-        
+
         <h3 className="text-lg font-medium text-gray-900 mb-2">
           {isUploading ? 'Uploading...' : 'Upload Medical Documents'}
         </h3>
+
         <p className="text-sm text-gray-600 mb-4">
-          {isUploading 
+          {isUploading
             ? 'Please wait while your files are being uploaded'
-            : 'Drag and drop your files here, or click to browse'
-          }
+            : 'Drag and drop your files here, or click to browse'}
         </p>
+
         <p className="text-xs text-gray-500">
           Supports PDF, JPG, PNG files (Max 10MB each)
         </p>
-        
+
         <input
           type="file"
           multiple
@@ -171,6 +219,7 @@ export default function FileUpload() {
         />
       </motion.div>
 
+      {/* File List */}
       {uploadedFiles.length > 0 && (
         <div className="space-y-3">
           <h4 className="text-sm font-medium text-gray-900">Uploaded Files</h4>
@@ -197,6 +246,7 @@ export default function FileUpload() {
                       )}
                     </div>
                   </div>
+
                   <button
                     onClick={() => removeFile(file.id)}
                     className="p-1 text-gray-400 hover:text-red-500 transition-colors"
@@ -210,7 +260,9 @@ export default function FileUpload() {
         </div>
       )}
 
+      {/* OCR Button */}
       <motion.button
+        onClick={handleOcrProcess}
         whileHover={{ scale: 1.02 }}
         whileTap={{ scale: 0.98 }}
         className="w-full flex items-center justify-center space-x-2 px-4 py-3 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium"

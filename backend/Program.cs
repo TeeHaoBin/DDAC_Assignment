@@ -1,36 +1,72 @@
+using Amazon;
 using Amazon.BedrockRuntime;
+using Amazon.CognitoIdentityProvider;
 using Amazon.DynamoDBv2;
 using Amazon.S3;
+using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
 builder.Services.AddDefaultAWSOptions(builder.Configuration.GetAWSOptions());
+builder.Services.AddAWSService<IAmazonCognitoIdentityProvider>();
 builder.Services.AddAWSService<IAmazonS3>();
 builder.Services.AddAWSService<IAmazonDynamoDB>();
-builder.Services.AddAWSService<IAmazonBedrockRuntime>();
-builder.Services.AddControllers();
+builder.Services.AddScoped<DynamoDbDocumentService>();
+builder.Services.AddSingleton<S3Service>();
+builder.Services.AddSingleton<DynamoService>();
+builder.Services.AddScoped<S3UploadService>();
 
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
+
+builder.Services.AddControllers();  
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-var MyAllowSpecificOrigins = "_myAllowSpecificOrigins";
-
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy(name: MyAllowSpecificOrigins,
-        policy =>
-        {
-            policy.WithOrigins("http://localhost:3000")
-                .AllowAnyHeader()
-                .AllowAnyMethod();
-        });
+    options.AddPolicy("AllowFrontend", p =>
+    {
+        p.WithOrigins(
+            "http://localhost:3000",
+            "https://localhost:3000"
+        )
+        .AllowAnyHeader()
+        .AllowAnyMethod()
+        .AllowCredentials();
+    });
 });
+
+// 🔥 Proper Cognito JWT Validation
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.Authority =
+            $"https://cognito-idp.{builder.Configuration["AWS:Region"]}.amazonaws.com/{builder.Configuration["Cognito:UserPoolId"]}";
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer =
+                $"https://cognito-idp.{builder.Configuration["AWS:Region"]}.amazonaws.com/{builder.Configuration["Cognito:UserPoolId"]}",
+            ValidateAudience = true,
+            ValidAudience = builder.Configuration["Cognito:ClientId"],
+            ValidateLifetime = true,
+            RequireSignedTokens = true
+        };
+    });
+builder.Services.AddSingleton<IAmazonBedrockRuntime>(sp =>
+    {
+        var config = new AmazonBedrockRuntimeConfig
+        {
+            RegionEndpoint = RegionEndpoint.USEast1
+        };
+
+        return new AmazonBedrockRuntimeClient(config);
+    });
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -39,7 +75,13 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-app.UseCors(MyAllowSpecificOrigins);
+app.UseCors("AllowFrontend");
+
+app.UseAuthentication(); // validate JWT signature & issuer
+
+app.UseMiddleware<JwtUserMiddleware>(); // extract user sub
+
+app.UseAuthorization();
 
 app.MapControllers();
 
