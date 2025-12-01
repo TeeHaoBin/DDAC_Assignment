@@ -9,7 +9,7 @@ public class S3UploadService
     public S3UploadService(IAmazonS3 s3, IConfiguration config)
     {
         _s3 = s3;
-        _bucket = config["AWS:S3Bucket"] ?? throw new Exception("S3 bucket not configured.");
+        _bucket = config["S3:BucketName"] ?? throw new Exception("S3 bucket not configured.");
     }
 
     public async Task<string> UploadFileAsync(IFormFile file, string keyPrefix)

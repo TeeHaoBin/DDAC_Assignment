@@ -14,7 +14,7 @@ public class S3Service
     public S3Service(IAmazonS3 s3, IConfiguration config)
     {
         _s3 = s3;
-        _bucket = config["AWS:S3Bucket"] ?? throw new ArgumentNullException("AWS:S3Bucket", "Please set AWS:S3Bucket in appsettings.json");
+        _bucket = config["S3:BucketName"] ?? throw new ArgumentNullException("S3:BucketName", "Please set S3:BucketName in appsettings.json");
     }
 
     public async Task UploadStreamAsync(string userSub, string fileName, Stream stream, string contentType)
