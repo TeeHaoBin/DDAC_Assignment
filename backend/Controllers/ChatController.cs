@@ -15,7 +15,7 @@ namespace MedPal.Api.Controllers
 {
     // Updated Models to include UserId
     public record AddMessageRequest(string? SessionId, string Message, string? DocumentId);
-    public record ChatMessage(string UserId, string Timestamp, string SessionId, string MessageId, string Sender, string Message);
+    public record ChatMessage(string UserId, string Timestamp, string SessionId, string MessageId, string Sender, string Message, string? DocumentId = null);
     public record ChatSession(string SessionId, string LastMessage, string Timestamp, int MessageCount);
 
     [ApiController]
@@ -98,14 +98,31 @@ namespace MedPal.Api.Controllers
                 var userId = GetCurrentUserId();
                 var sessionId = string.IsNullOrEmpty(request.SessionId) ? $"session_{Guid.NewGuid()}" : request.SessionId;
 
-                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message);
+                var effectiveDocumentId = request.DocumentId;
+                if (string.IsNullOrEmpty(effectiveDocumentId))
+                {
+                    // If no document ID provided, try to find one from the session history
+                    var historyForContext = await GetMessagesForSession(userId, sessionId);
+                    var lastMessageWithDoc = historyForContext.OrderByDescending(m => m.Timestamp)
+                        .FirstOrDefault(m => !string.IsNullOrEmpty(m.DocumentId));
+                    
+                    if (lastMessageWithDoc != null)
+                    {
+                        effectiveDocumentId = lastMessageWithDoc.DocumentId;
+                        Console.WriteLine($"[DEBUG] Found existing DocumentId {effectiveDocumentId} from session history");
+                    }
+                }
+
+                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message, effectiveDocumentId);
 
                 string? documentContext = null;
-                if (!string.IsNullOrEmpty(request.DocumentId))
+                if (!string.IsNullOrEmpty(effectiveDocumentId))
                 {
-                    documentContext = await GetDocumentContext(request.DocumentId);
-                    if (documentContext == null)
+                    documentContext = await GetDocumentContext(effectiveDocumentId);
+                    if (documentContext == null && !string.IsNullOrEmpty(request.DocumentId))
                     {
+                        // Only return 404 if the user explicitly provided a document ID that wasn't found
+                        // If we inferred it from history and it's gone, we might just want to proceed without context or warn
                         return NotFound(new { message = "Document not found" });
                     }
                 }
@@ -113,7 +130,7 @@ namespace MedPal.Api.Controllers
                 var history = await GetMessagesForSession(userId, sessionId);
                 var aiResponse = await InvokeBedrock(history, documentContext);
 
-                var aiMessage = await SaveMessage(userId, sessionId, "AI", aiResponse);
+                var aiMessage = await SaveMessage(userId, sessionId, "AI", aiResponse, effectiveDocumentId);
 
                 return Ok(aiMessage);
             }
@@ -135,18 +152,33 @@ namespace MedPal.Api.Controllers
                 // Return the new session ID in a custom header so the client can pick it up
                 Response.Headers.Append("X-Session-Id", sessionId);
 
-                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message);
+                var effectiveDocumentId = request.DocumentId;
+                if (string.IsNullOrEmpty(effectiveDocumentId))
+                {
+                    // If no document ID provided, try to find one from the session history
+                    var historyForContext = await GetMessagesForSession(userId, sessionId);
+                    var lastMessageWithDoc = historyForContext.OrderByDescending(m => m.Timestamp)
+                        .FirstOrDefault(m => !string.IsNullOrEmpty(m.DocumentId));
+                    
+                    if (lastMessageWithDoc != null)
+                    {
+                        effectiveDocumentId = lastMessageWithDoc.DocumentId;
+                        Console.WriteLine($"[DEBUG] Found existing DocumentId {effectiveDocumentId} from session history");
+                    }
+                }
+
+                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message, effectiveDocumentId);
 
                 string? documentContext = null;
-                if (!string.IsNullOrEmpty(request.DocumentId))
+                if (!string.IsNullOrEmpty(effectiveDocumentId))
                 {
-                    documentContext = await GetDocumentContext(request.DocumentId);
+                    documentContext = await GetDocumentContext(effectiveDocumentId);
                 }
 
                 var history = await GetMessagesForSession(userId, sessionId);
 
                 var fullResponse = new StringBuilder();
-                const int maxRetries = 3;
+                const int maxRetries = 5;
                 int retries = 0;
                 bool success = false;
 
@@ -187,7 +219,7 @@ namespace MedPal.Api.Controllers
                 {
                     if (success)
                     {
-                        await SaveMessage(userId, sessionId, "AI", fullResponse.ToString());
+                        await SaveMessage(userId, sessionId, "AI", fullResponse.ToString(), effectiveDocumentId);
                     }
                 }
                 catch (Exception ex)
@@ -418,12 +450,12 @@ namespace MedPal.Api.Controllers
             return queryResponse.Items.Select(ParseChatMessage).OrderBy(m => m.Timestamp).ToList();
         }
 
-        private async Task<ChatMessage> SaveMessage(string userId, string sessionId, string sender, string messageText)
+        private async Task<ChatMessage> SaveMessage(string userId, string sessionId, string sender, string messageText, string? documentId = null)
         {
             var tableName = _configuration["DynamoDB:ChatTableName"] ?? "medpal-chat";
             // Use a more precise timestamp to avoid collisions
             var timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ");
-            var message = new ChatMessage(userId, timestamp, sessionId, Guid.NewGuid().ToString(), sender, messageText);
+            var message = new ChatMessage(userId, timestamp, sessionId, Guid.NewGuid().ToString(), sender, messageText, documentId);
 
             var item = new Dictionary<string, AttributeValue>
             {
@@ -434,6 +466,11 @@ namespace MedPal.Api.Controllers
                 { "Sender", new AttributeValue { S = message.Sender } },
                 { "Message", new AttributeValue { S = message.Message } }
             };
+
+            if (!string.IsNullOrEmpty(documentId))
+            {
+                item.Add("DocumentId", new AttributeValue { S = documentId });
+            }
 
             var putItemRequest = new PutItemRequest { TableName = tableName, Item = item };
             await _dynamoDbClient.PutItemAsync(putItemRequest);
@@ -448,7 +485,8 @@ namespace MedPal.Api.Controllers
                 item["SessionId"].S,
                 item["MessageId"].S,
                 item["Sender"].S,
-                item["Message"].S
+                item["Message"].S,
+                item.ContainsKey("DocumentId") ? item["DocumentId"].S : null
             );
         }
     }
