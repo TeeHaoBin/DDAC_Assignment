@@ -80,12 +80,43 @@ namespace MedPal.Api.Controllers
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest dto)
         {
+            // Validate request body
+            if (dto == null)
+            {
+                return BadRequest(new { error = "Request body is required" });
+            }
+
+            if (string.IsNullOrEmpty(dto.Email) || string.IsNullOrEmpty(dto.Password))
+            {
+                return BadRequest(new { error = "Email and password are required" });
+            }
+
+            // Validate Cognito service
+            if (_cognito == null)
+            {
+                return StatusCode(500, new { error = "Cognito service is not initialized. Check AWS credentials and configuration." });
+            }
+
+            // Validate configuration
+            var userPoolId = _config["Cognito:UserPoolId"];
+            var clientId = _config["Cognito:ClientId"];
+
+            if (string.IsNullOrEmpty(userPoolId))
+            {
+                return StatusCode(500, new { error = "Cognito UserPoolId is not configured" });
+            }
+
+            if (string.IsNullOrEmpty(clientId))
+            {
+                return StatusCode(500, new { error = "Cognito ClientId is not configured" });
+            }
+
             var request = new AdminInitiateAuthRequest
             {
-                UserPoolId = _config["Cognito:UserPoolId"],
-                ClientId = _config["Cognito:ClientId"],
+                UserPoolId = userPoolId,
+                ClientId = clientId,
                 AuthFlow = AuthFlowType.ADMIN_USER_PASSWORD_AUTH,
-                AuthParameters =
+                AuthParameters = new Dictionary<string, string>
                 {
                     ["USERNAME"] = dto.Email,
                     ["PASSWORD"] = dto.Password
@@ -95,6 +126,11 @@ namespace MedPal.Api.Controllers
             try
             {
                 var response = await _cognito.AdminInitiateAuthAsync(request);
+
+                if (response?.AuthenticationResult == null)
+                {
+                    return Unauthorized(new { error = "Authentication failed - no result returned" });
+                }
 
                 return Ok(new
                 {
@@ -116,19 +152,19 @@ namespace MedPal.Api.Controllers
 
     public class SignupRequest
     {
-        public string Email { get; set; }
-        public string Password { get; set; }
+        public required string Email { get; set; }
+        public required string Password { get; set; }
     }
 
     public class ConfirmRequest
     {
-        public string Email { get; set; }
-        public string Code { get; set; }
+        public required string Email { get; set; }
+        public required string Code { get; set; }
     }
 
     public class LoginRequest
     {
-        public string Email { get; set; }
-        public string Password { get; set; }
+        public required string Email { get; set; }
+        public required string Password { get; set; }
     }
 }
