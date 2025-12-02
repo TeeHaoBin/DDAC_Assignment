@@ -2,7 +2,6 @@
 import React, { useState, useEffect } from 'react';
 import { Sidebar, SidebarBody, SidebarLink, useSidebar } from './ui/sidebar';
 import {
-  IconBrandTabler,
   IconSettings,
   IconUserBolt,
   IconPlus,
@@ -174,7 +173,7 @@ function SidebarContent({
       </div>
       <div className="mt-8 flex flex-col gap-2">
         {links.map((link, idx) => (
-          <div key={idx} onClick={link.onClick || (() => {})}>
+          <div key={idx} onClick={link.onClick || (() => { })}>
             <SidebarLink link={link} />
           </div>
         ))}
@@ -199,7 +198,7 @@ function SidebarContent({
                 className={cn(
                   'group flex items-center justify-between p-2 rounded-lg cursor-pointer transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-700',
                   activeSessionId === session.sessionId &&
-                    'bg-neutral-200 dark:bg-neutral-700'
+                  'bg-neutral-200 dark:bg-neutral-700'
                 )}
               >
                 <div className="flex items-center space-x-2 min-w-0 flex-1">

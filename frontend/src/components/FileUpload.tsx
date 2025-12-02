@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { Upload, FileText, X, Camera, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useAuth } from "@/contexts/AuthContext";
 
 interface UploadedFile {
   id: string;
@@ -58,9 +59,9 @@ export default function FileUpload() {
         prev.map(f => (f.id === newFileId ? { ...f, status: 'FAILED' } : f))
       );
     }
-  };
+  }, [accessToken]);
 
-  const handleFileUpload = async (files: FileList | null) => {
+  const handleFileUpload = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
     for (let i = 0; i < files.length; i++) {
@@ -84,12 +85,12 @@ export default function FileUpload() {
     setIsDragOver(false);
     const files = e.dataTransfer.files;
     await handleFileUpload(files);
-  }, []);
+  }, [handleFileUpload]);
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     await handleFileUpload(files);
-    e.target.value = ''; // Reset input
+    e.target.value = '';
   };
 
   const removeFile = (id: string) => {
@@ -104,15 +105,15 @@ export default function FileUpload() {
 
   return (
     <div className="space-y-6">
+      {/* Upload Box */}
       <motion.div
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`relative border-2 border-dashed rounded-lg p-8 text-center transition-all ${
-          isDragOver
-            ? 'border-blue-400 bg-blue-50'
-            : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
-        }`}
+        className={`relative border-2 border-dashed rounded-lg p-8 text-center transition-all ${isDragOver
+          ? 'border-blue-400 bg-blue-50'
+          : 'border-gray-300 hover:border-gray-400 hover:bg-gray-50'
+          }`}
         whileHover={{ scale: 1.02 }}
         transition={{ duration: 0.2 }}
       >
@@ -124,25 +125,27 @@ export default function FileUpload() {
           {isUploading ? (
             <Loader2 className="mx-auto h-12 w-12 mb-4 text-blue-500 animate-spin" />
           ) : (
-            <Upload className={`mx-auto h-12 w-12 mb-4 ${
-              isDragOver ? 'text-blue-500' : 'text-gray-400'
-            }`} />
+            <Upload
+              className={`mx-auto h-12 w-12 mb-4 ${isDragOver ? 'text-blue-500' : 'text-gray-400'
+                }`}
+            />
           )}
         </motion.div>
-        
+
         <h3 className="text-lg font-medium text-gray-900 mb-2">
           {isUploading ? 'Uploading...' : 'Upload Medical Documents'}
         </h3>
+
         <p className="text-sm text-gray-600 mb-4">
-          {isUploading 
+          {isUploading
             ? 'Please wait while your files are being uploaded'
-            : 'Drag and drop your files here, or click to browse'
-          }
+            : 'Drag and drop your files here, or click to browse'}
         </p>
+
         <p className="text-xs text-gray-500">
           Supports PDF, JPG, PNG files (Max 10MB each)
         </p>
-        
+
         <input
           type="file"
           multiple
@@ -153,6 +156,7 @@ export default function FileUpload() {
         />
       </motion.div>
 
+      {/* File List */}
       {uploadedFiles.length > 0 && (
         <div className="space-y-3">
           <h4 className="text-sm font-medium text-gray-900">Uploaded Files</h4>
@@ -193,6 +197,7 @@ export default function FileUpload() {
                       </div>
                     </div>
                   </div>
+
                   <button
                     onClick={() => removeFile(file.id)}
                     className="p-1 text-gray-400 hover:text-red-500 transition-colors"

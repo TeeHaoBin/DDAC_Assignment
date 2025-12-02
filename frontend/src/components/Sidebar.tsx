@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { MessageSquare, Calendar, User, Shield, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { MessageSquare, Calendar, Shield, ChevronRight, Plus, Trash2 } from 'lucide-react';
 
 interface ChatSession {
   sessionId: string;
@@ -180,9 +180,8 @@ export default function Sidebar({ isOpen, onToggle, onSessionSelect, activeSessi
       )}
 
       {/* Sidebar */}
-      <div className={`fixed top-16 left-0 h-[calc(100vh-4rem)] bg-white shadow-lg border-r border-gray-200 z-50 transition-transform duration-300 ease-in-out ${
-        isOpen ? 'translate-x-0' : '-translate-x-full'
-      } md:translate-x-0 md:static md:z-auto w-80`}>
+      <div className={`fixed top-16 left-0 h-[calc(100vh-4rem)] bg-white shadow-lg border-r border-gray-200 z-50 transition-transform duration-300 ease-in-out ${isOpen ? 'translate-x-0' : '-translate-x-full'
+        } md:translate-x-0 md:static md:z-auto w-80`}>
 
         {/* Header */}
         <div className="p-4 border-b border-gray-200">
@@ -220,56 +219,55 @@ export default function Sidebar({ isOpen, onToggle, onSessionSelect, activeSessi
               </div>
             ) : (
               sessions.map((session) => (
-              <div
-                key={session.sessionId}
-                onClick={() => onSessionSelect(session.sessionId)}
-                className={`p-3 rounded-lg mb-2 cursor-pointer transition-colors group ${
-                  activeSessionId === session.sessionId
-                    ? 'bg-blue-50 border-blue-200 border'
-                    : 'hover:bg-gray-50 border border-transparent'
-                }`}
-              >
-                {/* Session Header */}
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center space-x-2">
-                    <div className="w-2 h-2 bg-green-400 rounded-full"></div>
-                    <span className="text-xs font-medium text-gray-500">
-                      {session.sessionId.slice(-6)}
-                    </span>
+                <div
+                  key={session.sessionId}
+                  onClick={() => onSessionSelect(session.sessionId)}
+                  className={`p-3 rounded-lg mb-2 cursor-pointer transition-colors group ${activeSessionId === session.sessionId
+                      ? 'bg-blue-50 border-blue-200 border'
+                      : 'hover:bg-gray-50 border border-transparent'
+                    }`}
+                >
+                  {/* Session Header */}
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center space-x-2">
+                      <div className="w-2 h-2 bg-green-400 rounded-full"></div>
+                      <span className="text-xs font-medium text-gray-500">
+                        {session.sessionId.slice(-6)}
+                      </span>
+                    </div>
+                    <div className="flex items-center space-x-1">
+                      {session.hasSensitiveData && (
+                        <Shield className="w-4 h-4 text-amber-500" />
+                      )}
+                      <Calendar className="w-4 h-4 text-gray-400" />
+                      <button
+                        onClick={(e) => deleteSession(session.sessionId, e)}
+                        className="opacity-0 group-hover:opacity-100 p-1 hover:bg-red-100 rounded transition-all"
+                        title="Delete session"
+                      >
+                        <Trash2 className="w-4 h-4 text-red-500 hover:text-red-700" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center space-x-1">
-                    {session.hasSensitiveData && (
-                      <Shield className="w-4 h-4 text-amber-500" />
-                    )}
-                    <Calendar className="w-4 h-4 text-gray-400" />
-                    <button
-                      onClick={(e) => deleteSession(session.sessionId, e)}
-                      className="opacity-0 group-hover:opacity-100 p-1 hover:bg-red-100 rounded transition-all"
-                      title="Delete session"
-                    >
-                      <Trash2 className="w-4 h-4 text-red-500 hover:text-red-700" />
-                    </button>
-                  </div>
-                </div>
 
-                {/* Last Message */}
-                <div className="mb-2">
-                  <p className="text-sm text-gray-900 line-clamp-2">
-                    {session.lastMessage}
-                  </p>
-                </div>
+                  {/* Last Message */}
+                  <div className="mb-2">
+                    <p className="text-sm text-gray-900 line-clamp-2">
+                      {session.lastMessage}
+                    </p>
+                  </div>
 
-                {/* Session Info */}
-                <div className="flex items-center justify-between text-xs text-gray-500">
-                  <div className="flex items-center space-x-3">
-                    <span className="flex items-center">
-                      <MessageSquare className="w-4 h-4 mr-1" />
-                      {session.messageCount}
-                    </span>
-                    <span>{formatTimestamp(session.timestamp)}</span>
+                  {/* Session Info */}
+                  <div className="flex items-center justify-between text-xs text-gray-500">
+                    <div className="flex items-center space-x-3">
+                      <span className="flex items-center">
+                        <MessageSquare className="w-4 h-4 mr-1" />
+                        {session.messageCount}
+                      </span>
+                      <span>{formatTimestamp(session.timestamp)}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
               ))
             )}
           </div>
