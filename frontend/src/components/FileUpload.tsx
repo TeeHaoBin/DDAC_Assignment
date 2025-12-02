@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import { Upload, FileText, X, Camera, Scan, Loader2 } from 'lucide-react';
+import { Upload, FileText, X, Camera, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from "@/contexts/AuthContext";
 
@@ -10,100 +10,65 @@ interface UploadedFile {
   name: string;
   size: string;
   type: 'pdf' | 'image';
-  s3Key?: string;
-  url?: string;
+  status: 'UPLOADING' | 'PROCESSING' | 'FAILED';
 }
 
 export default function FileUpload() {
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const { accessToken } = useAuth();
 
-  const handleFileUploadProcess = useCallback(async (file: File): Promise<UploadedFile | null> => {
+  // This function now sends the file directly to your .NET backend
+  const handleFileSubmit = async (file: File) => {
+    const newFileId = `${file.name}-${Date.now()}`;
+    const newFile: UploadedFile = {
+      id: newFileId,
+      name: file.name,
+      size: `${(file.size / 1024 / 1024).toFixed(2)} MB`,
+      type: file.type.includes('pdf') ? 'pdf' : 'image',
+      status: 'UPLOADING',
+    };
+
+    // Add to UI immediately with "UPLOADING" status
+    setUploadedFiles(prev => [...prev, newFile]);
+
+    const formData = new FormData();
+    formData.append('file', file);
+
     try {
-      // 1. Get pre-signed URL
-      const presignedUrlResponse = await fetch(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/upload-url?fileName=${encodeURIComponent(file.name)}&fileType=${encodeURIComponent(file.type)}`,
-        {
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-          },
-        }
-      );
-
-      if (!presignedUrlResponse.ok) {
-        throw new Error(`Failed to get pre-signed URL: ${await presignedUrlResponse.text()}`);
-      }
-
-      const { uploadUrl, key, documentId } = await presignedUrlResponse.json();
-
-      // 2. Upload to S3
-      const s3UploadResponse = await fetch(uploadUrl, {
-        method: 'PUT',
-        body: file,
-        headers: { 'Content-Type': file.type },
+      // This URL must point to your running .NET backend API
+      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
+      const response = await fetch(`${apiUrl}/api/files/upload`, {
+        method: 'POST',
+        body: formData,
       });
 
-      if (!s3UploadResponse.ok) {
-        throw new Error(`S3 upload failed: ${await s3UploadResponse.text()}`);
+      if (!response.ok) {
+        throw new Error('Backend failed to process the file.');
       }
 
-      // 3. Notify backend to process
-      const processResponse = await fetch(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/process-upload`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            s3Key: key,
-            fileName: file.name,
-            fileType: file.type,
-          }),
-        }
+      // If backend response is OK, the async pipeline has started.
+      // Update status to "PROCESSING"
+      setUploadedFiles(prev =>
+        prev.map(f => (f.id === newFileId ? { ...f, status: 'PROCESSING' } : f))
       );
 
-      if (!processResponse.ok) {
-        throw new Error(`Backend processing failed: ${await processResponse.text()}`);
-      }
-
-      const { documentId: finalDocId } = await processResponse.json();
-
-      return {
-        id: finalDocId || documentId,
-        name: file.name,
-        size: `${(file.size / 1024 / 1024).toFixed(2)} MB`,
-        type: file.type.includes('pdf') ? 'pdf' : 'image',
-        s3Key: key,
-      };
     } catch (error) {
-      console.error('Upload process failed:', error);
-      alert(`Upload failed: ${(error as Error).message}`);
-      return null;
+      console.error('Error during file upload:', error);
+      // Update status to "FAILED" on error
+      setUploadedFiles(prev =>
+        prev.map(f => (f.id === newFileId ? { ...f, status: 'FAILED' } : f))
+      );
     }
   }, [accessToken]);
 
   const handleFileUpload = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
-    setIsUploading(true);
-    const newFiles: UploadedFile[] = [];
-
     for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      const uploadedFile = await handleFileUploadProcess(file);
-      if (uploadedFile) newFiles.push(uploadedFile);
+      // No need to await here, let them upload in parallel
+      handleFileSubmit(files[i]);
     }
-
-    if (newFiles.length > 0) {
-      setUploadedFiles(prev => [...prev, ...newFiles]);
-    }
-
-    setIsUploading(false);
-  }, [handleFileUploadProcess]);
+  };
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -136,33 +101,7 @@ export default function FileUpload() {
     return type === 'pdf' ? FileText : Camera;
   };
 
-  // NEW: OCR Processing Handler
-  const handleOcrProcess = async () => {
-    try {
-      const response = await fetch(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/run-ocr`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${accessToken}`,
-          },
-          body: JSON.stringify({
-            documents: uploadedFiles.map(f => f.s3Key),
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
-
-      alert('OCR processing started successfully!');
-    } catch (error) {
-      console.error(error);
-      alert(`OCR failed: ${(error as Error).message}`);
-    }
-  };
+  const isUploading = uploadedFiles.some(f => f.status === 'UPLOADING');
 
   return (
     <div className="space-y-6">
@@ -239,9 +178,23 @@ export default function FileUpload() {
                     <div>
                       <p className="text-sm font-medium text-gray-900">{file.name}</p>
                       <p className="text-xs text-gray-500">{file.size}</p>
-                      {file.s3Key && (
-                        <p className="text-xs text-green-600">✓ Uploaded to S3</p>
-                      )}
+                      <div className="mt-1">
+                        {file.status === 'UPLOADING' && (
+                          <div className="flex items-center space-x-2 text-xs text-blue-600">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            <span>Uploading...</span>
+                          </div>
+                        )}
+                        {file.status === 'PROCESSING' && (
+                          <div className="flex items-center space-x-2 text-xs text-gray-600">
+                            <Loader2 className="w-3 h-3 animate-spin text-blue-500" />
+                            <span>Processing...</span>
+                          </div>
+                        )}
+                        {file.status === 'FAILED' && (
+                          <p className="text-xs text-red-600">✕ Upload failed</p>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -257,17 +210,6 @@ export default function FileUpload() {
           </div>
         </div>
       )}
-
-      {/* OCR Button */}
-      <motion.button
-        onClick={handleOcrProcess}
-        whileHover={{ scale: 1.02 }}
-        whileTap={{ scale: 0.98 }}
-        className="w-full flex items-center justify-center space-x-2 px-4 py-3 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors font-medium"
-      >
-        <Scan className="w-5 h-5" />
-        <span>Process with OCR</span>
-      </motion.button>
     </div>
   );
 }

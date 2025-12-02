@@ -208,43 +208,24 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     }
   };
 
-  const handleFileUpload = async (file: File) => {
+  const handleFileUpload = async (file: File): Promise<FileUploadResponse> => {
+    const formData = new FormData();
+    formData.append('file', file);
+
     try {
-      // 1. Get pre-signed URL from our .NET backend
-      const presignedUrlResponse = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/upload-url?fileName=${encodeURIComponent(file.name)}&fileType=${encodeURIComponent(file.type)}`);
-      if (!presignedUrlResponse.ok) {
-        throw new Error('Failed to get pre-signed URL.');
-      }
-      const { uploadUrl, key } = await presignedUrlResponse.json();
-
-      // 2. Upload file directly to S3
-      const s3UploadResponse = await fetch(uploadUrl, {
-        method: 'PUT',
-        body: file,
-        headers: {
-          'Content-Type': file.type,
-        },
-      });
-
-      if (!s3UploadResponse.ok) {
-        throw new Error('Failed to upload file to S3.');
-      }
-
-      // 3. Notify our backend to process the file
-      const processResponse = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/files/process-upload`, {
+      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
+      const response = await fetch(`${apiUrl}/api/files/upload`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ s3Key: key, fileName: file.name, fileType: file.type }),
+        body: formData,
       });
 
-      if (!processResponse.ok) {
-        const errorData = await processResponse.json();
-        throw new Error(`Backend failed to process the file: ${errorData.error || 'Unknown backend error'}`);
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({ error: 'Backend returned a non-JSON error response.' }));
+        throw new Error(errorData.error || `File upload failed with status: ${response.status}`);
       }
 
-      return await processResponse.json();
+      const result = await response.json();
+      return { success: true, documentId: result.documentId, fileName: file.name };
 
     } catch (error) {
       console.error('File upload process failed:', error);
