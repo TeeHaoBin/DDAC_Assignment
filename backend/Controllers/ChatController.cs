@@ -14,8 +14,9 @@ using System.Threading.Tasks;
 namespace MedPal.Api.Controllers
 {
     // Updated Models to include UserId
-    public record AddMessageRequest(string? SessionId, string Message, string? DocumentId);
-    public record ChatMessage(string UserId, string Timestamp, string SessionId, string MessageId, string Sender, string Message);
+    public record AddMessageRequest(string? SessionId, string Message, string? DocumentId, string? FileName, string? FileType);
+    public record ChatMessage(string UserId, string Timestamp, string SessionId, string MessageId, string Sender, string Message, List<FileAttachment>? Attachments = null);
+    public record FileAttachment(string DocumentId, string FileName, string FileType);
     public record ChatSession(string SessionId, string LastMessage, string Timestamp, int MessageCount);
 
     [ApiController]
@@ -98,7 +99,7 @@ namespace MedPal.Api.Controllers
                 var userId = GetCurrentUserId();
                 var sessionId = string.IsNullOrEmpty(request.SessionId) ? $"session_{Guid.NewGuid()}" : request.SessionId;
 
-                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message);
+                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message, request.DocumentId, request.FileName, request.FileType);
 
                 string? documentContext = null;
                 if (!string.IsNullOrEmpty(request.DocumentId))
@@ -113,7 +114,7 @@ namespace MedPal.Api.Controllers
                 var history = await GetMessagesForSession(userId, sessionId);
                 var aiResponse = await InvokeBedrock(history, documentContext);
 
-                var aiMessage = await SaveMessage(userId, sessionId, "AI", aiResponse);
+                var aiMessage = await SaveMessage(userId, sessionId, "AI", aiResponse, null, null, null);
 
                 return Ok(aiMessage);
             }
@@ -135,7 +136,7 @@ namespace MedPal.Api.Controllers
                 // Return the new session ID in a custom header so the client can pick it up
                 Response.Headers.Append("X-Session-Id", sessionId);
 
-                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message);
+                var userMessage = await SaveMessage(userId, sessionId, "User", request.Message, request.DocumentId, request.FileName, request.FileType);
 
                 string? documentContext = null;
                 if (!string.IsNullOrEmpty(request.DocumentId))
@@ -187,7 +188,7 @@ namespace MedPal.Api.Controllers
                 {
                     if (success)
                     {
-                        await SaveMessage(userId, sessionId, "AI", fullResponse.ToString());
+                        await SaveMessage(userId, sessionId, "AI", fullResponse.ToString(), null, null, null);
                     }
                 }
                 catch (Exception ex)
@@ -418,12 +419,16 @@ namespace MedPal.Api.Controllers
             return queryResponse.Items.Select(ParseChatMessage).OrderBy(m => m.Timestamp).ToList();
         }
 
-        private async Task<ChatMessage> SaveMessage(string userId, string sessionId, string sender, string messageText)
+        private async Task<ChatMessage> SaveMessage(string userId, string sessionId, string sender, string messageText, string? documentId = null, string? fileName = null, string? fileType = null)
         {
             var tableName = _configuration["DynamoDB:ChatTableName"] ?? "medpal-chat";
-            // Use a more precise timestamp to avoid collisions
             var timestamp = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffffffZ");
-            var message = new ChatMessage(userId, timestamp, sessionId, Guid.NewGuid().ToString(), sender, messageText);
+            
+            var attachments = !string.IsNullOrEmpty(documentId) 
+                ? new List<FileAttachment> { new FileAttachment(documentId, fileName ?? "Uploaded Document", fileType ?? "application/pdf") }
+                : null;
+            
+            var message = new ChatMessage(userId, timestamp, sessionId, Guid.NewGuid().ToString(), sender, messageText, attachments);
 
             var item = new Dictionary<string, AttributeValue>
             {
@@ -434,6 +439,15 @@ namespace MedPal.Api.Controllers
                 { "Sender", new AttributeValue { S = message.Sender } },
                 { "Message", new AttributeValue { S = message.Message } }
             };
+            
+            if (!string.IsNullOrEmpty(documentId))
+            {
+                item.Add("DocumentId", new AttributeValue { S = documentId });
+                if (!string.IsNullOrEmpty(fileName))
+                    item.Add("FileName", new AttributeValue { S = fileName });
+                if (!string.IsNullOrEmpty(fileType))
+                    item.Add("FileType", new AttributeValue { S = fileType });
+            }
 
             var putItemRequest = new PutItemRequest { TableName = tableName, Item = item };
             await _dynamoDbClient.PutItemAsync(putItemRequest);
@@ -442,13 +456,28 @@ namespace MedPal.Api.Controllers
 
         private ChatMessage ParseChatMessage(Dictionary<string, AttributeValue> item)
         {
+            List<FileAttachment>? attachments = null;
+            
+            if (item.ContainsKey("DocumentId") && item["DocumentId"].S != null)
+            {
+                attachments = new List<FileAttachment>
+                {
+                    new FileAttachment(
+                        item["DocumentId"].S,
+                        item.ContainsKey("FileName") ? item["FileName"].S : "Uploaded Document",
+                        item.ContainsKey("FileType") ? item["FileType"].S : "application/pdf"
+                    )
+                };
+            }
+            
             return new ChatMessage(
                 item["UserId"].S,
                 item["Timestamp"].S,
                 item["SessionId"].S,
                 item["MessageId"].S,
                 item["Sender"].S,
-                item["Message"].S
+                item["Message"].S,
+                attachments
             );
         }
     }
