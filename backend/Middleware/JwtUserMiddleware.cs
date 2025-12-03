@@ -22,11 +22,13 @@ public class JwtUserMiddleware
             {
                 var jwt = handler.ReadJwtToken(token);
 
-                var sub = jwt.Claims.FirstOrDefault(c => c.Type == "sub")?.Value;
+                var userId = jwt.Claims.FirstOrDefault(c => c.Type == "sub")?.Value;
 
-                if (!string.IsNullOrEmpty(sub))
+                if (!string.IsNullOrEmpty(userId))
                 {
-                    context.Items["UserSub"] = sub;
+                    context.Items["UserId"] = userId;
+                    // Also set UserSub for backward compatibility if any other parts still use it
+                    context.Items["UserSub"] = userId;
                 }
             }
             catch

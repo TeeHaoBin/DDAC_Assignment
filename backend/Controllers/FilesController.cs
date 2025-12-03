@@ -23,8 +23,11 @@ public class FilesController : ControllerBase
             return BadRequest("No file uploaded.");
         }
 
-        // This is the placeholder until Cognito is integrated
-        var userId = "unauthenticated-user"; 
+        // Retrieve the UserId from the context (set by JwtUserMiddleware)
+        if (!HttpContext.Items.TryGetValue("UserId", out var userIdObj) || userIdObj is not string userId)
+        {
+            return Unauthorized("User is not authenticated.");
+        } 
 
         // This key structure MUST match what your Lambda expects: 'uploads/...'
         var fileKey = $"uploads/{userId}/{Guid.NewGuid()}-{file.FileName}";

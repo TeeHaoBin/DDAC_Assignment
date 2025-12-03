@@ -19,8 +19,8 @@ public class DocumentController : ControllerBase
     [HttpPost("upload")]
     public async Task<IActionResult> Upload([FromForm] IFormFile file)
     {
-        var userSub = HttpContext.Items["UserSub"]?.ToString();
-        if (userSub == null)
+        var userId = HttpContext.Items["UserId"]?.ToString();
+        if (userId == null)
             return Unauthorized(new { error = "Missing or invalid token" });
 
         if (file == null)
@@ -28,14 +28,14 @@ public class DocumentController : ControllerBase
 
         var documentId = Guid.NewGuid().ToString();
         var fileName = $"{documentId}_{file.FileName}";
-        var s3Key = $"{userSub}/{fileName}";
+        var s3Key = $"{userId}/{fileName}";
 
         using var stream = file.OpenReadStream();
-        await _s3.UploadStreamAsync(userSub, fileName, stream, file.ContentType);
+        await _s3.UploadStreamAsync(userId, fileName, stream, file.ContentType);
 
         var record = new DocumentRecord
         {
-            UserId = userSub,
+            UserId = userId,
             DocumentId = documentId,
             FileName = file.FileName,
             S3Key = s3Key,
@@ -53,11 +53,11 @@ public class DocumentController : ControllerBase
     [HttpGet("list")]
     public async Task<IActionResult> ListDocuments()
     {
-        var userSub = HttpContext.Items["UserSub"]?.ToString();
-        if (userSub == null)
+        var userId = HttpContext.Items["UserId"]?.ToString();
+        if (userId == null)
             return Unauthorized();
 
-        var items = await _dynamo.ListUserRecordsAsync(userSub);
+        var items = await _dynamo.ListUserRecordsAsync(userId);
 
         return Ok(items);
     }
@@ -78,22 +78,22 @@ public class DocumentController : ControllerBase
     [HttpDelete("{documentId}")]
     public async Task<IActionResult> DeleteDocument(string documentId)
     {
-        var userSub = HttpContext.Items["UserSub"]?.ToString();
-        if (userSub == null)
-            return Unauthorized();
+        var userId = HttpContext.Items["UserId"]?.ToString();
+        if (userId == null)
+            return Unauthorized(new { error = "Missing or invalid token" });
 
-        string key = $"{userSub}/{documentId}_";
+        string key = $"{userId}/{documentId}_";
 
         // 1. DELETE FROM S3 (search for file starting with docId)
         // Because filename stored: "{documentId}_{originalName}"
-        var files = await _s3.ListUserFilesAsync(userSub);
-        var fileKey = files.FirstOrDefault(f => f.StartsWith($"{userSub}/{documentId}_"));
+        var files = await _s3.ListUserFilesAsync(userId);
+        var fileKey = files.FirstOrDefault(f => f.StartsWith($"{userId}/{documentId}_"));
 
         if (fileKey != null)
             await _s3.DeleteFileAsync(fileKey);
 
         // 2. DELETE FROM DynamoDB
-        await _dynamo.DeleteDocumentAsync(userSub, documentId);
+        await _dynamo.DeleteDocumentAsync(userId, documentId);
 
         return Ok(new { message = "Document deleted successfully" });
     }

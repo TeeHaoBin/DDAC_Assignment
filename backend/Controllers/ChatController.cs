@@ -33,8 +33,16 @@ namespace MedPal.Api.Controllers
             _configuration = configuration;
         }
 
-        // Placeholder for getting user ID from JWT token
-        private string GetCurrentUserId() => "user_placeholder"; // TODO: Replace with actual user ID from HttpContext
+        // Helper to get user ID from HttpContext
+        private string GetCurrentUserId()
+        {
+            if (HttpContext.Items.TryGetValue("UserId", out var userIdObj) && userIdObj is string userId)
+            {
+                return userId;
+            }
+            // Fallback or throw if strictly required. For now, throwing to ensure we catch unauth access.
+            throw new UnauthorizedAccessException("User is not authenticated.");
+        }
 
         [HttpGet("sessions")]
         public async Task<IActionResult> GetChatSessions()

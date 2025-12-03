@@ -16,20 +16,20 @@ namespace MedPal.Api.Controllers
             _db = db;
         }
 
-        private string? GetUserSub()
+        private string? GetUserId()
         {
-            return HttpContext.Items["UserSub"]?.ToString();
+            return HttpContext.Items["UserId"]?.ToString();
         }
 
         [HttpPost("save")]
         public async Task<IActionResult> Save([FromBody] Dictionary<string, string> data)
         {
-            var sub = GetUserSub();
-            if (sub == null) return Unauthorized();
+            var userId = GetUserId();
+            if (userId == null) return Unauthorized();
 
             var item = new Dictionary<string, AttributeValue>
             {
-                ["UserId"] = new AttributeValue { S = sub },
+                ["UserId"] = new AttributeValue { S = userId },
                 ["ItemId"] = new AttributeValue { S = Guid.NewGuid().ToString() }
             };
 
@@ -51,8 +51,8 @@ namespace MedPal.Api.Controllers
         [HttpGet("list")]
         public async Task<IActionResult> List()
         {
-            var sub = GetUserSub();
-            if (sub == null) return Unauthorized();
+            var userId = GetUserId();
+            if (userId == null) return Unauthorized();
 
             var request = new QueryRequest
             {
@@ -60,7 +60,7 @@ namespace MedPal.Api.Controllers
                 KeyConditionExpression = "UserId = :uid",
                 ExpressionAttributeValues =
                 {
-                    [":uid"] = new AttributeValue { S = sub }
+                    [":uid"] = new AttributeValue { S = userId }
                 }
             };
 

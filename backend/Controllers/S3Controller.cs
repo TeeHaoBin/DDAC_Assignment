@@ -15,21 +15,21 @@ namespace MedPal.Api.Controllers
             _dynamo = dynamo;
         }
 
-        private string? GetUserSub() => HttpContext.Items["UserSub"]?.ToString();
+        private string? GetUserId() => HttpContext.Items["UserId"]?.ToString();
 
         [HttpPost("upload")]
         public async Task<IActionResult> Upload([FromForm] IFormFile file)
         {
-            var sub = GetUserSub();
-            if (sub == null) return Unauthorized("Missing token");
+            var userId = GetUserId();
+            if (userId == null) return Unauthorized("Missing token");
 
             using var stream = file.OpenReadStream();
 
-            await _s3.UploadStreamAsync(sub, file.FileName, stream, file.ContentType);
+            await _s3.UploadStreamAsync(userId, file.FileName, stream, file.ContentType);
 
-            var s3Key = $"{sub}/{file.FileName}";
+            var s3Key = $"{userId}/{file.FileName}";
 
-            await _dynamo.SaveFileRecordAsync(sub, file.FileName, s3Key);
+            await _dynamo.SaveFileRecordAsync(userId, file.FileName, s3Key);
 
             return Ok(new { message = "uploaded", key = s3Key });
         }
@@ -38,11 +38,11 @@ namespace MedPal.Api.Controllers
         [HttpGet("list")]
         public async Task<IActionResult> List()
         {
-            var sub = GetUserSub();
-            if (sub == null) return Unauthorized("Missing token");
+            var userId = GetUserId();
+            if (userId == null) return Unauthorized("Missing token");
 
-            var keys = await _s3.ListUserFilesAsync(sub);
-            var records = await _dynamo.ListUserRecordsAsync(sub);
+            var keys = await _s3.ListUserFilesAsync(userId);
+            var records = await _dynamo.ListUserRecordsAsync(userId);
             return Ok(new { keys, records });
         }
     }
