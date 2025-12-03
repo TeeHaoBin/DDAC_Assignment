@@ -18,6 +18,13 @@ interface ChatMessage {
   };
 }
 
+interface FileUploadResponse {
+  success: boolean;
+  documentId?: string;
+  fileName?: string;
+  error?: string;
+}
+
 interface ChatInterfaceProps {
   activeSessionId?: string; // ✅ now optional
   onSidebarToggle?: () => void;
@@ -60,7 +67,12 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     if (!sessionId) return;
     try {
       setLoading(true);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`);
+      const token = localStorage.getItem('id_token');
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
       if (response.ok) {
         const data = await response.json();
         setMessages(data);
@@ -127,10 +139,12 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
 
       setSelectedFile(null);
 
+      const token = localStorage.getItem('id_token');
       const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({
           sessionId: currentSessionId, // Can be null/empty for new session
@@ -214,8 +228,12 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
 
     try {
       const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
+      const token = localStorage.getItem('id_token');
       const response = await fetch(`${apiUrl}/api/files/upload`, {
         method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`
+        },
         body: formData,
       });
 

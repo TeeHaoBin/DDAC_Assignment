@@ -48,7 +48,12 @@ function SidebarContent({
   const fetchSessions = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions`);
+      const token = localStorage.getItem('id_token');
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions`, {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
       const data = await response.json();
 
       if (response.ok) {
@@ -83,10 +88,14 @@ function SidebarContent({
     }
 
     try {
+      const token = localStorage.getItem('id_token');
       const response = await fetch(
         `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`,
         {
           method: 'DELETE',
+          headers: {
+            'Authorization': `Bearer ${token}`
+          }
         }
       );
 
