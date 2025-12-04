@@ -1,22 +1,14 @@
 "use client";
 
-import { useState } from "react";
 import MedicalSidebarLayout from "@/components/layouts/MedicalSidebarLayout";
 import {
   IconSettings,
-  IconBell,
-  IconShield,
   IconPalette,
-  IconLanguage,
 } from "@tabler/icons-react";
 import { useTheme } from "@/contexts/ThemeContext";
 
 export default function SettingsPage() {
   const { theme, toggleTheme } = useTheme();
-  const [notifications, setNotifications] = useState(true);
-  const [language, setLanguage] = useState("en");
-  const [autoSave, setAutoSave] = useState(true);
-  const [dataRetention, setDataRetention] = useState("30");
 
   return (
     <MedicalSidebarLayout>
@@ -67,110 +59,6 @@ export default function SettingsPage() {
             </div>
           </div>
 
-          {/* Notifications */}
-          <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6">
-            <div className="flex items-center space-x-3 mb-4">
-              <IconBell className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-              <h2 className="text-lg font-medium text-gray-900 dark:text-white">
-                Notifications
-              </h2>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div>
-                <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Push Notifications
-                </label>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Receive important updates
-                </p>
-              </div>
-
-              <button
-                onClick={() => setNotifications(!notifications)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${notifications ? "bg-blue-600" : "bg-gray-200"
-                  }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${notifications ? "translate-x-6" : "translate-x-1"
-                    }`}
-                />
-              </button>
-            </div>
-          </div>
-
-          {/* Language */}
-          <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6">
-            <div className="flex items-center space-x-3 mb-4">
-              <IconLanguage className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-              <h2 className="text-lg font-medium text-gray-900 dark:text-white">
-                Language & Region
-              </h2>
-            </div>
-
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-              className="block w-full px-3 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-            >
-              <option value="en">English</option>
-              <option value="ms">Bahasa Malaysia</option>
-              <option value="zh">中文</option>
-              <option value="ta">தமிழ்</option>
-            </select>
-          </div>
-
-          {/* Privacy & Security */}
-          <div className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg p-6">
-            <div className="flex items-center space-x-3 mb-4">
-              <IconShield className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-              <h2 className="text-lg font-medium text-gray-900 dark:text-white">
-                Privacy & Security
-              </h2>
-            </div>
-
-            {/* Auto-save */}
-            <div className="flex items-center justify-between">
-              <div>
-                <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                  Auto-save Conversations
-                </label>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Automatically save chat history
-                </p>
-              </div>
-
-              <button
-                onClick={() => setAutoSave(!autoSave)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${autoSave ? "bg-blue-600" : "bg-gray-200"
-                  }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${autoSave ? "translate-x-6" : "translate-x-1"
-                    }`}
-                />
-              </button>
-            </div>
-
-            {/* Retention */}
-            <div className="mt-4">
-              <label className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2 block">
-                Data Retention Period
-              </label>
-
-              <select
-                value={dataRetention}
-                onChange={(e) => setDataRetention(e.target.value)}
-                className="block w-full px-3 py-2 border dark:border-gray-600 rounded-lg bg-white dark:bg-gray-700 text-gray-900 dark:text-white"
-              >
-                <option value="7">7 days</option>
-                <option value="30">30 days</option>
-                <option value="90">90 days</option>
-                <option value="365">1 year</option>
-                <option value="forever">Forever</option>
-              </select>
-            </div>
-          </div>
 
           {/* Danger Zone */}
           <div className="bg-red-50 border border-red-200 rounded-lg p-6">
