@@ -23,14 +23,7 @@ export default function Home() {
   return (
     <ProtectedRoute>
       <div className="min-h-screen bg-white dark:bg-slate-900">
-        <div className="p-4 flex justify-end border-b border-slate-200 dark:border-slate-800">
-          <button
-            onClick={logout}
-            className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
-          >
-            Logout
-          </button>
-        </div>
+
 
         <MedicalSidebar
           onSessionSelect={handleSessionSelect}

@@ -10,6 +10,7 @@ import {
   IconShield,
   IconHistory,
   IconX,
+  IconLogout,
 } from '@tabler/icons-react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
@@ -278,17 +279,18 @@ export function MedicalSidebar({
             <div>
               <SidebarLink
                 link={{
-                  label: 'MedPal User',
+                  label: 'Logout',
                   href: '#',
                   icon: (
-                    <Image
-                      src="/profile.jpg"
-                      className="h-7 w-7 shrink-0 rounded-full"
-                      width={50}
-                      height={50}
-                      alt="User Profile"
-                    />
+                    <IconLogout className="h-7 w-7 shrink-0 text-red-500" />
                   ),
+                  onClick: (e?: React.MouseEvent) => {
+                    if (e) e.preventDefault();
+                    localStorage.removeItem("id_token");
+                    localStorage.removeItem("access_token");
+                    localStorage.removeItem("refresh_token");
+                    window.location.href = "/auth/login";
+                  }
                 }}
               />
             </div>
