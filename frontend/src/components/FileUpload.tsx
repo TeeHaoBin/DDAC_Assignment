@@ -16,6 +16,7 @@ interface UploadedFile {
 export default function FileUpload() {
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
   const [isDragOver, setIsDragOver] = useState(false);
+  const { fetchWithAuth } = useAuth();
 
   // This function now sends the file directly to your .NET backend
   const handleFileSubmit = async (file: File) => {
@@ -37,7 +38,12 @@ export default function FileUpload() {
     try {
       // This URL must point to your running .NET backend API
       const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
-      const response = await fetch(`${apiUrl}/api/files/upload`, {
+      
+      if (!fetchWithAuth) {
+        throw new Error('Authentication not available');
+      }
+      
+      const response = await fetchWithAuth(`${apiUrl}/api/files/upload`, {
         method: 'POST',
         body: formData,
       });
@@ -59,7 +65,7 @@ export default function FileUpload() {
         prev.map(f => (f.id === newFileId ? { ...f, status: 'FAILED' } : f))
       );
     }
-  }, [accessToken]);
+  };
 
   const handleFileUpload = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -68,7 +74,7 @@ export default function FileUpload() {
       // No need to await here, let them upload in parallel
       handleFileSubmit(files[i]);
     }
-  };
+  }, []);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();

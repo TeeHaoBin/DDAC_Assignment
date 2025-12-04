@@ -77,6 +77,10 @@ namespace MedPal.Api.Controllers
 
                 return Ok(sessions);
             }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(new { message = "Authentication required", error = ex.Message });
+            }
             catch (Exception ex)
             {
                 return StatusCode(500, new { message = "Failed to get chat sessions", error = ex.Message });
@@ -91,6 +95,10 @@ namespace MedPal.Api.Controllers
                 var userId = GetCurrentUserId();
                 var messages = await GetMessagesForSession(userId, sessionId);
                 return Ok(messages);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                return Unauthorized(new { message = "Authentication required", error = ex.Message });
             }
             catch (Exception ex)
             {
