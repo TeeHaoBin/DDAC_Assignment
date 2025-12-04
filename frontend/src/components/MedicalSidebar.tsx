@@ -1,5 +1,5 @@
 'use client';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Sidebar, SidebarBody, SidebarLink, useSidebar } from './ui/sidebar';
 import {
   IconSettings,
@@ -10,10 +10,12 @@ import {
   IconShield,
   IconHistory,
   IconX,
+  IconLogout,
 } from '@tabler/icons-react';
 import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import Image from 'next/image';
+import { useAuth } from '@/contexts/AuthContext';
 
 interface ChatSession {
   sessionId: string;
@@ -40,26 +42,25 @@ function SidebarContent({
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(true);
   const { open, animate } = useSidebar();
+  const { fetchWithAuth, isLoading: authLoading, accessToken } = useAuth();
 
-  useEffect(() => {
-    fetchSessions();
-  }, []);
-
-  const fetchSessions = async () => {
+  const fetchSessions = useCallback(async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('id_token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      if (!fetchWithAuth || !accessToken) {
+        console.warn('Authentication not available or user not logged in');
+        setSessions([]);
+        setLoading(false);
+        return;
+      }
+      
+      const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions`);
       const data = await response.json();
 
       if (response.ok) {
         setSessions(data);
       } else {
-        console.error('Failed to fetch sessions:', data.error);
+        console.error('Failed to fetch sessions:', data.error || data.message || 'Unknown error');
         setSessions([]);
       }
     } catch (error) {
@@ -68,7 +69,18 @@ function SidebarContent({
     } finally {
       setLoading(false);
     }
-  };
+  }, [fetchWithAuth, accessToken]);
+
+  useEffect(() => {
+    // Only fetch sessions when auth context is loaded and user is authenticated
+    if (!authLoading && accessToken && fetchWithAuth) {
+      fetchSessions();
+    } else if (!authLoading && !accessToken) {
+      // Auth is loaded but no token - user is not logged in
+      setLoading(false);
+      setSessions([]);
+    }
+  }, [authLoading, accessToken, fetchWithAuth, fetchSessions]);
 
   const handleNewChat = () => {
     // Clear active session to return to homepage state
@@ -88,14 +100,15 @@ function SidebarContent({
     }
 
     try {
-      const token = localStorage.getItem('id_token');
-      const response = await fetch(
+      if (!fetchWithAuth) {
+        console.error('fetchWithAuth not available');
+        return;
+      }
+      
+      const response = await fetchWithAuth(
         `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`,
         {
-          method: 'DELETE',
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
+          method: 'DELETE'
         }
       );
 
@@ -278,17 +291,18 @@ export function MedicalSidebar({
             <div>
               <SidebarLink
                 link={{
-                  label: 'MedPal User',
+                  label: 'Logout',
                   href: '#',
                   icon: (
-                    <Image
-                      src="/profile.jpg"
-                      className="h-7 w-7 shrink-0 rounded-full"
-                      width={50}
-                      height={50}
-                      alt="User Profile"
-                    />
+                    <IconLogout className="h-7 w-7 shrink-0 text-red-500" />
                   ),
+                  onClick: (e?: React.MouseEvent) => {
+                    if (e) e.preventDefault();
+                    localStorage.removeItem("id_token");
+                    localStorage.removeItem("access_token");
+                    localStorage.removeItem("refresh_token");
+                    window.location.href = "/auth/login";
+                  }
                 }}
               />
             </div>

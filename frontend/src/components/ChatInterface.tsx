@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Send, Upload, Menu } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageContent from './MessageContent';
+import { useAuth } from '../contexts/AuthContext';
 
 interface ChatMessage {
   userId: string;
@@ -35,6 +36,7 @@ interface ChatInterfaceProps {
 
 
 export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewSession }: ChatInterfaceProps) {
+  const { fetchWithAuth } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
   const [loading, setLoading] = useState(false);
@@ -67,12 +69,12 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     if (!sessionId) return;
     try {
       setLoading(true);
-      const token = localStorage.getItem('id_token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      if (!fetchWithAuth) {
+        console.error('fetchWithAuth not available');
+        setLoading(false);
+        return;
+      }
+      const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`);
       if (response.ok) {
         const data = await response.json();
         setMessages(data);
@@ -139,13 +141,12 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
 
       setSelectedFile(null);
 
-      const token = localStorage.getItem('id_token');
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {
+      if (!fetchWithAuth) {
+        throw new Error('Authentication not available');
+      }
+
+      const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
         body: JSON.stringify({
           sessionId: currentSessionId, // Can be null/empty for new session
           message: userMessageText,
@@ -227,13 +228,12 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     formData.append('file', file);
 
     try {
+      if (!fetchWithAuth) {
+        throw new Error('Authentication not available');
+      }
       const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
-      const token = localStorage.getItem('id_token');
-      const response = await fetch(`${apiUrl}/api/files/upload`, {
+      const response = await fetchWithAuth(`${apiUrl}/api/files/upload`, {
         method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
         body: formData,
       });
 
