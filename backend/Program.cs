@@ -27,13 +27,23 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", p =>
     {
-        p.WithOrigins(
-            "http://localhost:3000",
-            "https://localhost:3000"
-        )
-        .AllowAnyHeader()
-        .AllowAnyMethod()
-        .AllowCredentials();
+        var allowedOrigins = builder.Configuration.GetSection("AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
+        
+        if (allowedOrigins.Any())
+        {
+            p.WithOrigins(allowedOrigins)
+             .AllowAnyHeader()
+             .AllowAnyMethod()
+             .AllowCredentials();
+        }
+        else 
+        {
+            // Fallback for safety or development if config is missing
+            p.WithOrigins("http://localhost:3000")
+             .AllowAnyHeader()
+             .AllowAnyMethod()
+             .AllowCredentials();
+        }
     });
 });
 
@@ -59,7 +69,7 @@ builder.Services.AddSingleton<IAmazonBedrockRuntime>(sp =>
     {
         var config = new AmazonBedrockRuntimeConfig
         {
-            RegionEndpoint = RegionEndpoint.USEast1
+            RegionEndpoint = RegionEndpoint.APSoutheast1
         };
 
         return new AmazonBedrockRuntimeClient(config);
