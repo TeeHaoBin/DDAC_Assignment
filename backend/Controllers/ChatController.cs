@@ -307,7 +307,7 @@ namespace MedPal.Api.Controllers
 
         private async IAsyncEnumerable<string> InvokeBedrockStream(List<ChatMessage> messages, string? documentContext, [EnumeratorCancellation] CancellationToken cancellationToken)
         {
-            var modelId = _configuration["Bedrock:ModelId"] ?? "anthropic.claude-3-5-sonnet-20240620-v1:0";
+            var modelId = _configuration["Bedrock:ModelId"] ?? "apac.anthropic.claude-3-5-sonnet-20241022-v2:0";
             var systemPrompt = @"You are MedPal, an AI medical assistant with deep expertise in healthcare, medicine, and medical literature. Your role is to:
 
 1. Provide accurate, evidence-based medical information
