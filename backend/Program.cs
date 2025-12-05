@@ -6,6 +6,8 @@ using Amazon.S3;
 using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.EntityFrameworkCore;
+using Backend.Data;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -18,8 +20,23 @@ builder.Services.AddSingleton<S3Service>();
 builder.Services.AddSingleton<DynamoService>();
 builder.Services.AddScoped<S3UploadService>();
 
+// Use connection string from configuration (appsettings.json or environment variables).
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
 
-builder.Services.AddControllers();  
+if (!string.IsNullOrEmpty(connectionString))
+{
+    Console.WriteLine("Using configured DB connection string (not displayed).");
+    builder.Services.AddDbContext<ProfileDbContext>(options =>
+        options.UseMySql(connectionString, ServerVersion.AutoDetect(connectionString)));
+}
+else
+{
+    Console.WriteLine("No DB connection string configured - falling back to in-memory database.");
+    builder.Services.AddDbContext<ProfileDbContext>(options =>
+        options.UseInMemoryDatabase("ProfileInMemory"));
+}
+
+builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
