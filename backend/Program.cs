@@ -95,4 +95,7 @@ app.UseAuthorization();
 
 app.MapControllers();
 
+// Health check endpoint for load balancer
+app.MapGet("/", () => "MedPal API is running!");
+
 app.Run();
