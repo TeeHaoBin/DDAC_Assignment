@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Send, Upload, Menu } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageContent from './MessageContent';
 import { useAuth } from '../contexts/AuthContext';
+import { API_BASE } from '../config';
 
 interface ChatMessage {
   userId: string;
@@ -49,27 +50,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    // Prevent re-fetching if we already have the correct session ID locally (avoids clobbering optimistic updates)
-    if (activeSessionId === currentSessionId) return;
-
-    setCurrentSessionId(activeSessionId || '');
-    if (activeSessionId) {
-      fetchMessages(activeSessionId);
-    } else {
-      setMessages([]);
-    }
-  }, [activeSessionId]); // currentSessionId is intentionally omitted to avoid loops
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const fetchMessages = async (sessionId: string) => {
+  const fetchMessages = useCallback(async (sessionId: string) => {
     if (!sessionId) return;
     try {
       setLoading(true);
@@ -78,7 +59,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         setLoading(false);
         return;
       }
-      const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`);
+      const response = await fetchWithAuth(`${API_BASE}/chat/sessions/${sessionId}`);
       if (response.ok) {
         const data = await response.json();
         setMessages(data);
@@ -92,6 +73,23 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     } finally {
       setLoading(false);
     }
+  }, [fetchWithAuth]);
+
+  useEffect(() => {
+    setCurrentSessionId(activeSessionId || '');
+    if (activeSessionId) {
+      fetchMessages(activeSessionId);
+    } else {
+      setMessages([]);
+    }
+  }, [activeSessionId, fetchMessages]);
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   // Helper to generate a session ID safely
@@ -100,7 +98,8 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
       return crypto.randomUUID();
     }
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-      var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
       return v.toString(16);
     });
   };
@@ -170,7 +169,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         throw new Error('Authentication not available');
       }
 
-      const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {
+      const response = await fetchWithAuth(`${API_BASE}/chat/message/stream`, {
         method: 'POST',
         body: JSON.stringify({
           sessionId: activeContextSessionId, // Send the explicit session ID
@@ -253,8 +252,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
       if (!fetchWithAuth) {
         throw new Error('Authentication not available');
       }
-      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
-      const response = await fetchWithAuth(`${apiUrl}/api/files/upload`, {
+      const response = await fetchWithAuth(`${API_BASE}/files/upload`, {
         method: 'POST',
         body: formData,
       });

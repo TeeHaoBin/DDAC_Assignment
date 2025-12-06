@@ -4,10 +4,9 @@ import { useState } from 'react';
 import { MedicalSidebar } from '@/components/MedicalSidebar';
 import ChatInterface from '@/components/ChatInterface';
 import ProtectedRoute from '@/components/ProtectedRoute';
-import { useAuth } from '@/contexts/AuthContext';
+
 
 export default function Home() {
-  const { logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string>();
   const [sidebarRefreshTrigger, setSidebarRefreshTrigger] = useState(0);

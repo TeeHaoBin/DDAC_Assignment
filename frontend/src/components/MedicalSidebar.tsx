@@ -16,6 +16,7 @@ import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import Image from 'next/image';
 import { useAuth } from '@/contexts/AuthContext';
+import { API_BASE } from '../config';
 
 interface ChatSession {
   sessionId: string;
@@ -91,7 +92,8 @@ function SidebarContent({
     }
     // Fallback for non-secure contexts (HTTP) where randomUUID is not available
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-      var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
       return v.toString(16);
     });
   };
@@ -124,7 +126,7 @@ function SidebarContent({
       }
 
       const response = await fetchWithAuth(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`,
+        `${API_BASE}/chat/sessions/${sessionId}`,
         {
           method: 'DELETE'
         }
