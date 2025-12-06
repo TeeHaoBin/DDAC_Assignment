@@ -49,13 +49,16 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // Prevent re-fetching if we already have the correct session ID locally (avoids clobbering optimistic updates)
+    if (activeSessionId === currentSessionId) return;
+
     setCurrentSessionId(activeSessionId || '');
     if (activeSessionId) {
       fetchMessages(activeSessionId);
     } else {
       setMessages([]);
     }
-  }, [activeSessionId]);
+  }, [activeSessionId]); // currentSessionId is intentionally omitted to avoid loops
 
   useEffect(() => {
     scrollToBottom();
@@ -90,6 +93,17 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     }
   };
 
+  // Helper to generate a session ID safely
+  const generateSafeId = () => {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  };
+
   const handleSend = async () => {
     if (!inputValue.trim() && !selectedFile) return;
 
@@ -115,12 +129,22 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         setDocumentId(docId);
       }
 
-      const tempSessionId = currentSessionId || 'temp-session';
-      const tempMessageId = `msg_${Date.now()}`;
+      let activeContextSessionId = currentSessionId;
+      if (!activeContextSessionId) {
+        // Generate new session ID on client side to avoid CORS header issues
+        const newId = `session_${generateSafeId()}`;
+        activeContextSessionId = newId;
+        setCurrentSessionId(newId);
+        if (onNewSession) {
+          onNewSession(newId);
+        }
+      }
 
+      // Update placeholders with the actual session ID immediately
+      const tempMessageId = `msg_${Date.now()}`;
       const userMessage: ChatMessage = {
         userId: 'user_placeholder',
-        sessionId: tempSessionId,
+        sessionId: activeContextSessionId,
         timestamp: new Date().toISOString(),
         messageId: tempMessageId,
         sender: 'User',
@@ -129,7 +153,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
 
       aiMessagePlaceholder = { // Assigned inside try block
         userId: 'user_placeholder',
-        sessionId: tempSessionId,
+        sessionId: activeContextSessionId,
         timestamp: new Date().toISOString(),
         messageId: `msg_ai_${Date.now()}`,
         sender: 'AI',
@@ -148,7 +172,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
       const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {
         method: 'POST',
         body: JSON.stringify({
-          sessionId: currentSessionId, // Can be null/empty for new session
+          sessionId: activeContextSessionId, // Send the explicit session ID
           message: userMessageText,
           documentId: docId,
         }),
@@ -160,16 +184,8 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         throw new Error(errorMessage);
       }
 
-      // This is the crucial part: get the session ID from the header
-      const newSessionId = response.headers.get('X-Session-Id');
-      if (newSessionId && !currentSessionId) {
-        setCurrentSessionId(newSessionId);
-        if (onNewSession) {
-          onNewSession(newSessionId);
-        }
-      }
-
-      const finalSessionId = newSessionId || currentSessionId;
+      // We no longer need to rely on the header since we generated the ID
+      const finalSessionId = activeContextSessionId;
 
       const reader = response.body?.getReader();
       if (!reader) {

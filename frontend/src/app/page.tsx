@@ -20,6 +20,10 @@ export default function Home() {
 
   const handleSessionDeleted = () => setActiveSessionId(undefined);
 
+  const handleNewSession = (sessionId: string) => {
+    setActiveSessionId(sessionId);
+  };
+
   return (
     <ProtectedRoute>
       <div className="min-h-screen bg-white dark:bg-slate-900">
@@ -37,6 +41,7 @@ export default function Home() {
           <ChatInterface
             activeSessionId={activeSessionId}
             onSidebarToggle={handleSidebarToggle}
+            onNewSession={handleNewSession}
           />
         </main>
       </div>
