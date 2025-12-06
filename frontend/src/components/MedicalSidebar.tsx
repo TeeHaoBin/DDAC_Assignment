@@ -53,7 +53,7 @@ function SidebarContent({
         setLoading(false);
         return;
       }
-      
+
       const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions`);
       const data = await response.json();
 
@@ -82,9 +82,25 @@ function SidebarContent({
     }
   }, [authLoading, accessToken, fetchWithAuth, fetchSessions]);
 
-  const handleNewChat = () => {
-    // Clear active session to return to homepage state
-    onSessionSelect('');
+  // Helper to generate a session ID safely in any environment
+  const generateSafeId = () => {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+    // Fallback for non-secure contexts (HTTP) where randomUUID is not available
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      var r = Math.random() * 16 | 0, v = c == 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  };
+
+  const handleNewChat = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const newSessionId = `session_${generateSafeId()}`;
+    onSessionSelect(newSessionId);
   };
 
   const deleteSession = async (sessionId: string, event: React.MouseEvent) => {
@@ -104,7 +120,7 @@ function SidebarContent({
         console.error('fetchWithAuth not available');
         return;
       }
-      
+
       const response = await fetchWithAuth(
         `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`,
         {
