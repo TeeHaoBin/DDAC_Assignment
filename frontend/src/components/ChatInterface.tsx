@@ -30,12 +30,13 @@ interface ChatInterfaceProps {
   activeSessionId?: string; // ✅ now optional
   onSidebarToggle?: () => void;
   onNewSession?: (sessionId: string) => void;
+  onMessageSent?: () => void;
 }
 
 
 
 
-export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewSession }: ChatInterfaceProps) {
+export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewSession, onMessageSent }: ChatInterfaceProps) {
   const { fetchWithAuth } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
@@ -182,6 +183,11 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         const errorData = await response.json();
         const errorMessage = errorData.error || `HTTP error! status: ${response.status}`;
         throw new Error(errorMessage);
+      }
+
+      // Trigger sidebar update since message is sent
+      if (onMessageSent) {
+        onMessageSent();
       }
 
       // We no longer need to rely on the header since we generated the ID

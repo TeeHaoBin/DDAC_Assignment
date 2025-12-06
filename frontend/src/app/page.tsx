@@ -10,6 +10,7 @@ export default function Home() {
   const { logout } = useAuth();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeSessionId, setActiveSessionId] = useState<string>();
+  const [sidebarRefreshTrigger, setSidebarRefreshTrigger] = useState(0);
 
   const handleSidebarToggle = () => setSidebarOpen(!sidebarOpen);
 
@@ -22,6 +23,7 @@ export default function Home() {
 
   const handleNewSession = (sessionId: string) => {
     setActiveSessionId(sessionId);
+    setSidebarRefreshTrigger(prev => prev + 1);
   };
 
   return (
@@ -35,6 +37,7 @@ export default function Home() {
           onSessionDeleted={handleSessionDeleted}
           isOpen={sidebarOpen}
           onToggle={handleSidebarToggle}
+          lastUpdated={sidebarRefreshTrigger}
         />
 
         <main className="h-[calc(100vh-65px)] flex flex-col main-content">
@@ -42,6 +45,7 @@ export default function Home() {
             activeSessionId={activeSessionId}
             onSidebarToggle={handleSidebarToggle}
             onNewSession={handleNewSession}
+            onMessageSent={() => setSidebarRefreshTrigger(prev => prev + 1)}
           />
         </main>
       </div>

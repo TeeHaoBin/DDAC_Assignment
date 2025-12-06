@@ -31,6 +31,7 @@ interface MedicalSidebarProps {
   onSessionDeleted?: () => void;
   isOpen?: boolean;
   onToggle?: () => void;
+  lastUpdated?: number;
 }
 
 function SidebarContent({
@@ -38,6 +39,7 @@ function SidebarContent({
   activeSessionId,
   onSessionDeleted,
   onClose,
+  lastUpdated,
 }: Omit<MedicalSidebarProps, 'isOpen' | 'onToggle'> & { onClose?: () => void }) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(true);
@@ -80,7 +82,7 @@ function SidebarContent({
       setLoading(false);
       setSessions([]);
     }
-  }, [authLoading, accessToken, fetchWithAuth, fetchSessions]);
+  }, [authLoading, accessToken, fetchWithAuth, fetchSessions, lastUpdated]);
 
   // Helper to generate a session ID safely in any environment
   const generateSafeId = () => {
@@ -145,22 +147,35 @@ function SidebarContent({
   };
 
   const formatTimestamp = (timestamp: string) => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    if (!timestamp) return '';
 
-    if (days === 0) {
-      return date.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } else if (days === 1) {
-      return 'Yesterday';
-    } else if (days < 7) {
-      return `${days} days ago`;
-    } else {
-      return date.toLocaleDateString();
+    try {
+      const date = new Date(timestamp);
+      // Check for invalid date
+      if (isNaN(date.getTime())) return '';
+
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const dateDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+      const diffTime = today.getTime() - dateDay.getTime();
+      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+
+      if (diffDays === 0) {
+        return date.toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      } else if (diffDays === 1) {
+        return 'Yesterday';
+      } else if (diffDays < 7 && diffDays > 0) {
+        return `${diffDays} days ago`;
+      } else {
+        return date.toLocaleDateString();
+      }
+    } catch (e) {
+      console.error('Error formatting timestamp:', e);
+      return '';
     }
   };
 
@@ -279,6 +294,7 @@ export function MedicalSidebar({
   onSessionDeleted,
   isOpen = false,
   onToggle,
+  lastUpdated,
 }: MedicalSidebarProps) {
   return (
     <>
@@ -303,6 +319,7 @@ export function MedicalSidebar({
               activeSessionId={activeSessionId}
               onSessionDeleted={onSessionDeleted}
               onClose={onToggle}
+              lastUpdated={lastUpdated}
             />
             <div>
               <SidebarLink
