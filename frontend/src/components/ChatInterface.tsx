@@ -76,12 +76,16 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
   }, [fetchWithAuth]);
 
   useEffect(() => {
+    // Prevent re-fetching if we already have the correct session ID locally (avoids clobbering optimistic updates)
+    if (activeSessionId === currentSessionId) return;
+
     setCurrentSessionId(activeSessionId || '');
     if (activeSessionId) {
       fetchMessages(activeSessionId);
     } else {
       setMessages([]);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSessionId, fetchMessages]);
 
   useEffect(() => {
