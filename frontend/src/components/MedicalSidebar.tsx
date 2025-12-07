@@ -16,6 +16,7 @@ import { motion } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import Image from 'next/image';
 import { useAuth } from '@/contexts/AuthContext';
+import { API_BASE } from '../config';
 
 interface ChatSession {
   sessionId: string;
@@ -31,6 +32,7 @@ interface MedicalSidebarProps {
   onSessionDeleted?: () => void;
   isOpen?: boolean;
   onToggle?: () => void;
+  lastUpdated?: number;
 }
 
 function SidebarContent({
@@ -38,6 +40,7 @@ function SidebarContent({
   activeSessionId,
   onSessionDeleted,
   onClose,
+  lastUpdated,
 }: Omit<MedicalSidebarProps, 'isOpen' | 'onToggle'> & { onClose?: () => void }) {
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,7 +56,7 @@ function SidebarContent({
         setLoading(false);
         return;
       }
-      
+
       const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions`);
       const data = await response.json();
 
@@ -80,11 +83,28 @@ function SidebarContent({
       setLoading(false);
       setSessions([]);
     }
-  }, [authLoading, accessToken, fetchWithAuth, fetchSessions]);
+  }, [authLoading, accessToken, fetchWithAuth, fetchSessions, lastUpdated]);
 
-  const handleNewChat = () => {
-    // Clear active session to return to homepage state
-    onSessionSelect('');
+  // Helper to generate a session ID safely in any environment
+  const generateSafeId = () => {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+    // Fallback for non-secure contexts (HTTP) where randomUUID is not available
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
+  };
+
+  const handleNewChat = (e?: React.MouseEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    const newSessionId = `session_${generateSafeId()}`;
+    onSessionSelect(newSessionId);
   };
 
   const deleteSession = async (sessionId: string, event: React.MouseEvent) => {
@@ -104,9 +124,9 @@ function SidebarContent({
         console.error('fetchWithAuth not available');
         return;
       }
-      
+
       const response = await fetchWithAuth(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`,
+        `${API_BASE}/chat/sessions/${sessionId}`,
         {
           method: 'DELETE'
         }
@@ -129,22 +149,35 @@ function SidebarContent({
   };
 
   const formatTimestamp = (timestamp: string) => {
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    if (!timestamp) return '';
 
-    if (days === 0) {
-      return date.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } else if (days === 1) {
-      return 'Yesterday';
-    } else if (days < 7) {
-      return `${days} days ago`;
-    } else {
-      return date.toLocaleDateString();
+    try {
+      const date = new Date(timestamp);
+      // Check for invalid date
+      if (isNaN(date.getTime())) return '';
+
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const dateDay = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+      const diffTime = today.getTime() - dateDay.getTime();
+      const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
+
+      if (diffDays === 0) {
+        return date.toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      } else if (diffDays === 1) {
+        return 'Yesterday';
+      } else if (diffDays < 7 && diffDays > 0) {
+        return `${diffDays} days ago`;
+      } else {
+        return date.toLocaleDateString();
+      }
+    } catch (e) {
+      console.error('Error formatting timestamp:', e);
+      return '';
     }
   };
 
@@ -263,6 +296,7 @@ export function MedicalSidebar({
   onSessionDeleted,
   isOpen = false,
   onToggle,
+  lastUpdated,
 }: MedicalSidebarProps) {
   return (
     <>
@@ -287,6 +321,7 @@ export function MedicalSidebar({
               activeSessionId={activeSessionId}
               onSessionDeleted={onSessionDeleted}
               onClose={onToggle}
+              lastUpdated={lastUpdated}
             />
             <div>
               <SidebarLink

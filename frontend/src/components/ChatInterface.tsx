@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Send, Upload, Menu } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import MessageContent from './MessageContent';
 import { useAuth } from '../contexts/AuthContext';
+import { API_BASE } from '../config';
 
 interface ChatMessage {
   userId: string;
@@ -30,12 +31,13 @@ interface ChatInterfaceProps {
   activeSessionId?: string; // ✅ now optional
   onSidebarToggle?: () => void;
   onNewSession?: (sessionId: string) => void;
+  onMessageSent?: () => void;
 }
 
 
 
 
-export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewSession }: ChatInterfaceProps) {
+export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewSession, onMessageSent }: ChatInterfaceProps) {
   const { fetchWithAuth } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputValue, setInputValue] = useState('');
@@ -48,24 +50,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    setCurrentSessionId(activeSessionId || '');
-    if (activeSessionId) {
-      fetchMessages(activeSessionId);
-    } else {
-      setMessages([]);
-    }
-  }, [activeSessionId]);
-
-  useEffect(() => {
-    scrollToBottom();
-  }, [messages]);
-
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
-  const fetchMessages = async (sessionId: string) => {
+  const fetchMessages = useCallback(async (sessionId: string) => {
     if (!sessionId) return;
     try {
       setLoading(true);
@@ -74,7 +59,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         setLoading(false);
         return;
       }
-      const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/sessions/${sessionId}`);
+      const response = await fetchWithAuth(`${API_BASE}/chat/sessions/${sessionId}`);
       if (response.ok) {
         const data = await response.json();
         setMessages(data);
@@ -88,6 +73,39 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
     } finally {
       setLoading(false);
     }
+  }, [fetchWithAuth]);
+
+  useEffect(() => {
+    // Prevent re-fetching if we already have the correct session ID locally (avoids clobbering optimistic updates)
+    if (activeSessionId === currentSessionId) return;
+
+    setCurrentSessionId(activeSessionId || '');
+    if (activeSessionId) {
+      fetchMessages(activeSessionId);
+    } else {
+      setMessages([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSessionId, fetchMessages]);
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages]);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  // Helper to generate a session ID safely
+  const generateSafeId = () => {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      return crypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+      const r = Math.random() * 16 | 0;
+      const v = c === 'x' ? r : (r & 0x3 | 0x8);
+      return v.toString(16);
+    });
   };
 
   const handleSend = async () => {
@@ -115,12 +133,22 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         setDocumentId(docId);
       }
 
-      const tempSessionId = currentSessionId || 'temp-session';
-      const tempMessageId = `msg_${Date.now()}`;
+      let activeContextSessionId = currentSessionId;
+      if (!activeContextSessionId) {
+        // Generate new session ID on client side to avoid CORS header issues
+        const newId = `session_${generateSafeId()}`;
+        activeContextSessionId = newId;
+        setCurrentSessionId(newId);
+        if (onNewSession) {
+          onNewSession(newId);
+        }
+      }
 
+      // Update placeholders with the actual session ID immediately
+      const tempMessageId = `msg_${Date.now()}`;
       const userMessage: ChatMessage = {
         userId: 'user_placeholder',
-        sessionId: tempSessionId,
+        sessionId: activeContextSessionId,
         timestamp: new Date().toISOString(),
         messageId: tempMessageId,
         sender: 'User',
@@ -129,7 +157,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
 
       aiMessagePlaceholder = { // Assigned inside try block
         userId: 'user_placeholder',
-        sessionId: tempSessionId,
+        sessionId: activeContextSessionId,
         timestamp: new Date().toISOString(),
         messageId: `msg_ai_${Date.now()}`,
         sender: 'AI',
@@ -145,10 +173,10 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         throw new Error('Authentication not available');
       }
 
-      const response = await fetchWithAuth(`${process.env.NEXT_PUBLIC_API_BASE_URL}/api/chat/message/stream`, {
+      const response = await fetchWithAuth(`${API_BASE}/chat/message/stream`, {
         method: 'POST',
         body: JSON.stringify({
-          sessionId: currentSessionId, // Can be null/empty for new session
+          sessionId: activeContextSessionId, // Send the explicit session ID
           message: userMessageText,
           documentId: docId,
         }),
@@ -160,16 +188,13 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
         throw new Error(errorMessage);
       }
 
-      // This is the crucial part: get the session ID from the header
-      const newSessionId = response.headers.get('X-Session-Id');
-      if (newSessionId && !currentSessionId) {
-        setCurrentSessionId(newSessionId);
-        if (onNewSession) {
-          onNewSession(newSessionId);
-        }
+      // Trigger sidebar update since message is sent
+      if (onMessageSent) {
+        onMessageSent();
       }
 
-      const finalSessionId = newSessionId || currentSessionId;
+      // We no longer need to rely on the header since we generated the ID
+      const finalSessionId = activeContextSessionId;
 
       const reader = response.body?.getReader();
       if (!reader) {
@@ -231,8 +256,7 @@ export default function ChatInterface({ activeSessionId, onSidebarToggle, onNewS
       if (!fetchWithAuth) {
         throw new Error('Authentication not available');
       }
-      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
-      const response = await fetchWithAuth(`${apiUrl}/api/files/upload`, {
+      const response = await fetchWithAuth(`${API_BASE}/files/upload`, {
         method: 'POST',
         body: formData,
       });

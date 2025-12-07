@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react';
 import { Upload, FileText, X, Camera, Loader2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useAuth } from "@/contexts/AuthContext";
+import { API_BASE } from '../config';
 
 interface UploadedFile {
   id: string;
@@ -19,7 +20,7 @@ export default function FileUpload() {
   const { fetchWithAuth } = useAuth();
 
   // This function now sends the file directly to your .NET backend
-  const handleFileSubmit = async (file: File) => {
+  const handleFileSubmit = useCallback(async (file: File) => {
     const newFileId = `${file.name}-${Date.now()}`;
     const newFile: UploadedFile = {
       id: newFileId,
@@ -37,13 +38,11 @@ export default function FileUpload() {
 
     try {
       // This URL must point to your running .NET backend API
-      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:5000';
-      
       if (!fetchWithAuth) {
         throw new Error('Authentication not available');
       }
-      
-      const response = await fetchWithAuth(`${apiUrl}/api/files/upload`, {
+
+      const response = await fetchWithAuth(`${API_BASE}/files/upload`, {
         method: 'POST',
         body: formData,
       });
@@ -65,7 +64,7 @@ export default function FileUpload() {
         prev.map(f => (f.id === newFileId ? { ...f, status: 'FAILED' } : f))
       );
     }
-  };
+  }, [fetchWithAuth]);
 
   const handleFileUpload = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -74,7 +73,7 @@ export default function FileUpload() {
       // No need to await here, let them upload in parallel
       handleFileSubmit(files[i]);
     }
-  }, []);
+  }, [handleFileSubmit]);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
