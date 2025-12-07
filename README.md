@@ -1,6 +1,15 @@
-# Great-Malaysia-AI-Hackathon
+# CT071-3-3-DDAC (DESIGNING & DEVELOPING CLOUD APPLICATIONS)
 
-## **AI-Powered Intelligent Medical Document Query Tool**
+## **(Healthcare Industry) MedPal - AI-Powered Intelligent Medical Document Query Tool**
+
+## Group 23	
+
+| Name | TP Number |
+|---|---|
+| TEE HAO BIN | TP074435 |
+| LEE DE HONG | TP074501 |
+| MUHAMMAD ABID MAULANA DYSHAFALAH | TP069456 |
+| WEE ZHANG XUE | TP063516 |
 
 ### Executive Summary
 
@@ -18,54 +27,86 @@ Healthcare professionals in Malaysia struggle to efficiently access critical inf
 
 Create an Al-powered query tool that can intelligently search, extract, and synthesize information from all medical PDF documents within a healthcare institution. The solution should provide a "Gemini-like" chat interface, allowing healthcare professionals to ask natural language questions and receive precise, contextually relevant answers, effectively transforming unstructured documents into an accessible knowledge base.
 
-### Hackathon Rules
+### Tech Stack
+- Frontend - NextJS
+- Backend - .NET
+- Cloud - AWS
 
-1. All submissions must incorporate AWS AI services and be deployed on AWS Cloud.
+### Project Structure
 
-2. Participants must prioritize Malaysia region (ap-southeast-5) for their deployments. Alternative regions may only be utilized if required services are unavailable in Malaysia region.
+- `frontend/` - NextJS frontend application
+- `backend/` - .NET backend application
+- `infrastructure/` - AWS infrastructure as code
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js (version 18 or higher)
+**Backend Requirements:**
+- .NET 8.0 SDK ONLY
+- Visual Studio 2022 or Visual Studio Code (recommended)
+- AWS CLI configured with appropriate permissions
+
+**Frontend Requirements:**
+- Node.js (version 18 or higher) 
 - npm or yarn package manager
+- TypeScript support
+
+**AWS Services Required:**
+- AWS Account with access to:
+  - AWS Cognito (User authentication)
+  - Amazon S3 (File storage)
+  - Amazon DynamoDB (Database)
+  - AWS Textract (Document processing)
+  - AWS Lambda (Serverless functions)
+  - AWS Elastic Beanstalk (Application hosting)
+
+**Development Tools:**
+- Git for version control
+- Postman or similar API testing tool (optional)
+- AWS Management Console access
 
 ### Installation & Setup
 
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/TeeHaoBin/MedPal-Great-Malaysia-AI-Hackathon.git
-   cd MedPal-Great-Malaysia-AI-Hackathon/medpal
+   git clone https://github.com/TeeHaoBin/DDAC_Assignment.git
+   cd DDAC_Assignment
    ```
 
 2. **Install dependencies**
 
    ```bash
+   cd backend
+   dotnet restore
+
+   cd frontend
    npm install
    ```
 
 3. **Set up environment variables**
 
-   - Copy `.env.local.example` to `.env.local`
-   - Configure your AWS credentials and API keys
+   **Frontend Environment:**
+   - Run `cd frontend/` command
+   - Copy `.env.example` to `.env.local`
+   - Local Development: Configure `NEXT_PUBLIC_API_BASE_URL` to http://localhost:5149
+   - Production: Configure `NEXT_PUBLIC_API_BASE_URL` to your domain URL deployed on AWS (e.g., https://your-api-domain.com)
+   
+   **Backend Environment:**
+   - Configure AWS settings in `backend/appsettings.json` and `backend/appsettings.Development.json`
+   - Set up AWS Cognito, S3, and DynamoDB connection strings
 
 4. **Run the development server**
 
    ```bash
+   cd backend
+   dotnet run
+   
+   cd frontend
    npm run dev
    ```
 
 5. **Access the application**
    - Open [http://localhost:3000](http://localhost:3000) in your browser
-   - Visit `/landing` for the landing page with Google Gemini effect
-   - Visit `/about` for detailed project information
    - Main chat interface is available at the root path `/`
-
-### Project Structure
-
-- `src/app/` - Next.js app router pages
-- `src/components/` - React components including chat interface and UI elements
-- `src/lib/` - Utility functions and AWS service configurations
-- `public/` - Static assets and images
