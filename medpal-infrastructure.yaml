@@ -1,0 +1,759 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Complete MedPal Infrastructure - Medical Document Processing Application'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Environment name
+  
+  CognitoUserPoolName:
+    Type: String
+    Default: MedPalUserPool
+    Description: Cognito User Pool name
+  
+  S3BucketName:
+    Type: String
+    Default: medpal-uploads-v2
+    Description: S3 bucket for document uploads
+  
+  AllowedOrigins:
+    Type: String
+    Default: "http://localhost:3000,https://localhost:3000,https://ddac-assignment.vercel.app"
+    Description: Comma-separated list of allowed CORS origins
+
+Resources:
+  # ==================== S3 BUCKET ====================
+  MedPalS3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${S3BucketName}-${Environment}"
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt MedPalUploadsLambda.Arn
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders: ['*']
+            AllowedMethods: [GET, PUT, POST, DELETE, HEAD]
+            AllowedOrigins: !Split [',', !Ref AllowedOrigins]
+            MaxAge: 3000
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+  # ==================== DYNAMODB TABLES ====================
+  MedPalDocumentsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "MedPalDocuments-${Environment}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: documentId
+          AttributeType: S
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: jobId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: documentId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: UserIdIndex
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: JobIdIndex
+          KeySchema:
+            - AttributeName: jobId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+  MedPalChatMessagesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "MedPalChatMessages-${Environment}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+  MedPalUserDataTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "MedPalUserData-${Environment}"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: UserId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: UserId
+          KeyType: HASH
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+  # ==================== SNS TOPIC ====================
+  MedPalTextractTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "MedPalTextractTopic-${Environment}"
+      DisplayName: MedPal Textract Job Notifications
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+  # ==================== COGNITO USER POOL ====================
+  MedPalUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "${CognitoUserPoolName}-${Environment}"
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+        - Name: name
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Tags:
+        Environment: !Ref Environment
+        Project: MedPal
+
+  MedPalUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref MedPalUserPool
+      ClientName: !Sub "MedPalWebApp-${Environment}"
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ADMIN_NO_SRP_AUTH
+        - USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs:
+        - http://localhost:3000/callback
+        - https://ddac-assignment.vercel.app/callback
+      LogoutURLs:
+        - http://localhost:3000/login
+        - https://ddac-assignment.vercel.app/login
+      AllowedOAuthFlows:
+        - code
+        - implicit
+      AllowedOAuthScopes:
+        - email
+        - openid
+        - profile
+      AllowedOAuthFlowsUserPoolClient: true
+
+  # ==================== IAM ROLES ====================
+  MedPalLambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "MedPalLambdaExecutionRole-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: MedPalLambdaPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                Resource:
+                  - !GetAtt MedPalDocumentsTable.Arn
+                  - !Sub "${MedPalDocumentsTable.Arn}/index/*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub "${MedPalS3Bucket}/*"
+              - Effect: Allow
+                Action:
+                  - textract:StartDocumentTextDetection
+                  - textract:GetDocumentTextDetection
+                Resource: "*"
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref MedPalTextractTopic
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: "*"
+
+  TextractServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "MedPalTextractServiceRole-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: textract.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: TextractSNSPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref MedPalTextractTopic
+
+  ElasticBeanstalkServiceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "MedPalEBServiceRole-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: elasticbeanstalk.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSElasticBeanstalkEnhancedHealth
+        - arn:aws:iam::aws:policy/AWSElasticBeanstalkManagedUpdatesCustomerRolePolicy
+
+  ElasticBeanstalkInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref ElasticBeanstalkInstanceRole
+
+  ElasticBeanstalkInstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "MedPalEBInstanceRole-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AWSElasticBeanstalkWebTier
+        - arn:aws:iam::aws:policy/AWSElasticBeanstalkMulticontainerDocker
+        - arn:aws:iam::aws:policy/AWSElasticBeanstalkWorkerTier
+      Policies:
+        - PolicyName: MedPalAPIPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                Resource:
+                  - !GetAtt MedPalDocumentsTable.Arn
+                  - !Sub "${MedPalDocumentsTable.Arn}/index/*"
+                  - !GetAtt MedPalChatMessagesTable.Arn
+                  - !GetAtt MedPalUserDataTable.Arn
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt MedPalS3Bucket.Arn
+                  - !Sub "${MedPalS3Bucket}/*"
+              - Effect: Allow
+                Action:
+                  - cognito-idp:AdminGetUser
+                  - cognito-idp:AdminCreateUser
+                  - cognito-idp:AdminDeleteUser
+                  - cognito-idp:ListUsers
+                Resource: !GetAtt MedPalUserPool.Arn
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: "*"
+
+  # ==================== LAMBDA FUNCTIONS ====================
+  MedPalUploadsLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "medpal-uploads-${Environment}"
+      Runtime: python3.9
+      Handler: lambda_function.lambda_handler
+      Role: !GetAtt MedPalLambdaExecutionRole.Arn
+      Timeout: 300
+      Environment:
+        Variables:
+          SNS_TOPIC_ARN: !Ref MedPalTextractTopic
+          TEXTRACT_SERVICE_ROLE_ARN: !GetAtt TextractServiceRole.Arn
+          DYNAMODB_TABLE: !Ref MedPalDocumentsTable
+      Code:
+        ZipFile: |
+          import boto3
+          import json
+          import os
+          import urllib.parse
+
+          textract = boto3.client('textract', region_name='ap-southeast-1')
+          dynamodb = boto3.resource('dynamodb')
+          table = dynamodb.Table(os.environ['DYNAMODB_TABLE'])
+
+          SNS_TOPIC_ARN = os.environ['SNS_TOPIC_ARN']
+          ROLE_ARN = os.environ['TEXTRACT_SERVICE_ROLE_ARN']
+
+          def lambda_handler(event, context):
+              try:
+                  record = event['Records'][0]
+                  bucket = record['s3']['bucket']['name']
+                  key = urllib.parse.unquote_plus(record['s3']['object']['key'])
+                  
+                  key_parts = key.split('/')
+                  if len(key_parts) < 2:
+                      print(f"Error: Invalid key structure. Expected 'userId/fileName', but got '{key}'")
+                      return {"statusCode": 400, "body": "Invalid key structure"}
+                  
+                  user_id = key_parts[-2]
+                  document_id = key_parts[-1]
+                  
+                  print(f"Starting async Textract job for S3 object: s3://{bucket}/{key}")
+                  
+                  response = textract.start_document_text_detection(
+                      DocumentLocation={'S3Object': {'Bucket': bucket, 'Name': key}},
+                      NotificationChannel={
+                          'SNSTopicArn': SNS_TOPIC_ARN,
+                          'RoleArn': ROLE_ARN
+                      }
+                  )
+                  
+                  job_id = response['JobId']
+                  print(f"Started Textract job with JobId: {job_id}")
+                  
+                  table.put_item(Item={
+                      'documentId': document_id,
+                      'userId': user_id,
+                      'bucket': bucket,
+                      'key': key,
+                      'jobId': job_id,
+                      'status': 'PROCESSING'
+                  })
+                  
+                  return {"statusCode": 200, "body": json.dumps(f"Started Textract job: {job_id}")}
+              
+              except Exception as e:
+                  print(f"Error: {str(e)}")
+                  return {"statusCode": 500, "body": str(e)}
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+  MedPalProcessTextractLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "MedPalProcessTextractResult-${Environment}"
+      Runtime: python3.9
+      Handler: lambda_function.lambda_handler
+      Role: !GetAtt MedPalLambdaExecutionRole.Arn
+      Timeout: 300
+      Environment:
+        Variables:
+          DYNAMODB_TABLE: !Ref MedPalDocumentsTable
+      Code:
+        ZipFile: |
+          import boto3
+          import json
+          import os
+
+          dynamodb = boto3.resource('dynamodb')
+          table = dynamodb.Table(os.environ['DYNAMODB_TABLE'])
+          textract = boto3.client('textract')
+
+          DYNAMODB_ITEM_LIMIT = 400 * 1024
+
+          def lambda_handler(event, context):
+              print("Event received:", json.dumps(event))
+              
+              try:
+                  message = json.loads(event['Records'][0]['Sns']['Message'])
+                  job_id = message['JobId']
+                  status = message['Status']
+                  
+                  print(f"Processing Textract job {job_id} with status: {status}")
+                  
+                  if status != 'SUCCEEDED':
+                      print("Job did not succeed, skipping.")
+                      return
+                  
+                  response = table.query(
+                      IndexName='JobIdIndex',
+                      KeyConditionExpression="jobId = :jid",
+                      ExpressionAttributeValues={":jid": job_id}
+                  )
+                  
+                  if not response['Items']:
+                      print(f"Error: No matching record found in DynamoDB for jobId: {job_id}")
+                      return
+                  
+                  doc = response['Items'][0]
+                  document_id = doc['documentId']
+                  
+                  pages = []
+                  next_token = None
+                  while True:
+                      if next_token:
+                          result = textract.get_document_text_detection(JobId=job_id, NextToken=next_token)
+                      else:
+                          result = textract.get_document_text_detection(JobId=job_id)
+                      
+                      for block in result.get('Blocks', []):
+                          if block['BlockType'] == 'LINE':
+                              pages.append(block['Text'])
+                      
+                      next_token = result.get('NextToken')
+                      if not next_token:
+                          break
+                  
+                  extracted_text = "\\n".join(pages)
+                  
+                  if len(extracted_text.encode('utf-8')) >= DYNAMODB_ITEM_LIMIT:
+                      error_message = f"Extracted text for documentId {document_id} is too large for a single DynamoDB item."
+                      print(error_message)
+                      table.update_item(
+                          Key={'documentId': document_id},
+                          UpdateExpression="set #s = :r",
+                          ExpressionAttributeNames={'#s': 'status'},
+                          ExpressionAttributeValues={':r': 'FAILED_SIZE_LIMIT'}
+                      )
+                      return {"statusCode": 400, "body": error_message}
+                  
+                  table.update_item(
+                      Key={'documentId': document_id},
+                      UpdateExpression="set #s = :r, extractedText = :t",
+                      ExpressionAttributeNames={'#s': 'status'},
+                      ExpressionAttributeValues={
+                          ':r': 'READY',
+                          ':t': extracted_text
+                      }
+                  )
+                  
+                  print(f"Processing complete for documentId {document_id}. Text stored in DynamoDB.")
+                  return {"statusCode": 200, "body": "Processed successfully"}
+              
+              except Exception as e:
+                  print(f"Error: {str(e)}")
+                  return {"statusCode": 500, "body": str(e)}
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+  # ==================== LAMBDA PERMISSIONS ====================
+  S3InvokeLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref MedPalUploadsLambda
+      Action: lambda:InvokeFunction
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !GetAtt MedPalS3Bucket.Arn
+
+  SNSInvokeLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref MedPalProcessTextractLambda
+      Action: lambda:InvokeFunction
+      Principal: sns.amazonaws.com
+      SourceArn: !Ref MedPalTextractTopic
+
+  # ==================== SNS SUBSCRIPTION ====================
+  TextractLambdaSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref MedPalTextractTopic
+      Protocol: lambda
+      Endpoint: !GetAtt MedPalProcessTextractLambda.Arn
+
+  # ==================== CLOUDFRONT DISTRIBUTION ====================
+  MedPalCloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: "HTTPS proxy for MedPal DDAC Assignment"
+        Enabled: true
+        HttpVersion: http2
+        PriceClass: PriceClass_All # Free plan uses all edge locations
+        Origins:
+          - Id: ElasticBeanstalkOrigin
+            DomainName: !GetAtt MedPalEBEnvironment.EndpointURL
+            CustomOriginConfig:
+              HTTPPort: 80
+              HTTPSPort: 443
+              OriginProtocolPolicy: http-only
+              OriginSSLProtocols:
+                - TLSv1.2
+              # Connection settings matching your config
+              OriginKeepaliveTimeout: 5
+              OriginReadTimeout: 120
+        DefaultCacheBehavior:
+          TargetOriginId: ElasticBeanstalkOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          # Use Origin Cache Control Headers (UseOriginCacheControlHeaders)
+          CachePolicyId: 83da9c7e-98b4-4e11-a168-04f0df8e2c65 # UseOriginCacheControlHeaders
+          # AllViewer origin request policy
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3 # AllViewer
+          AllowedMethods:
+            - DELETE
+            - GET
+            - HEAD
+            - OPTIONS
+            - PATCH
+            - POST
+            - PUT
+          CachedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          Compress: true
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+        # Web Application Firewall (WAF) for rate limiting and security
+        WebACLId: !Ref MedPalWebACL
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+        - Key: Name
+          Value: "medpal-backend-https"
+
+  # ==================== WAF WEB ACL FOR RATE LIMITING ====================
+  MedPalWebACL:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Name: !Sub "MedPal-WebACL-${Environment}"
+      Description: "Rate limiting and security for MedPal API"
+      Scope: CLOUDFRONT
+      DefaultAction:
+        Allow: {}
+      Rules:
+        - Name: RateLimitRule
+          Priority: 1
+          Statement:
+            RateBasedStatement:
+              Limit: 300 # Rate limit: 300 requests per 5 minutes
+              AggregateKeyType: IP
+          Action:
+            Block: {}
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: MedPalRateLimit
+        - Name: AWSManagedRulesCommonRuleSet
+          Priority: 2
+          OverrideAction:
+            Count: {} # Monitor mode instead of blocking
+          VisibilityConfig:
+            SampledRequestsEnabled: true
+            CloudWatchMetricsEnabled: true
+            MetricName: MedPalCommonRuleSet
+          Statement:
+            ManagedRuleGroupStatement:
+              VendorName: AWS
+              Name: AWSManagedRulesCommonRuleSet
+      VisibilityConfig:
+        SampledRequestsEnabled: true
+        CloudWatchMetricsEnabled: true
+        MetricName: !Sub "MedPal-WebACL-${Environment}"
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+  # ==================== ELASTIC BEANSTALK ====================
+  MedPalEBApplication:
+    Type: AWS::ElasticBeanstalk::Application
+    Properties:
+      ApplicationName: !Sub "MedPal-API-${Environment}"
+      Description: MedPal .NET Core API Application
+      ApplicationVersions:
+        - VersionLabel: initial-version
+          Description: Initial version
+          SourceBundle:
+            S3Bucket: !Ref MedPalS3Bucket
+            S3Key: placeholder.zip
+
+  MedPalEBEnvironment:
+    Type: AWS::ElasticBeanstalk::Environment
+    Properties:
+      ApplicationName: !Ref MedPalEBApplication
+      EnvironmentName: !Sub "MedPal-API-${Environment}"
+      SolutionStackName: "64bit Amazon Linux 2023 v3.1.1 running .NET 8"
+      OptionSettings:
+        - Namespace: aws:elasticbeanstalk:environment
+          OptionName: ServiceRole
+          Value: !Ref ElasticBeanstalkServiceRole
+        - Namespace: aws:autoscaling:launchconfiguration
+          OptionName: IamInstanceProfile
+          Value: !Ref ElasticBeanstalkInstanceProfile
+        - Namespace: aws:autoscaling:launchconfiguration
+          OptionName: InstanceType
+          Value: t3.micro
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: AWS__Region
+          Value: !Ref AWS::Region
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: S3__BucketName
+          Value: !Ref MedPalS3Bucket
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: DynamoDB__TableName
+          Value: !Ref MedPalDocumentsTable
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: DynamoDB__ChatTableName
+          Value: !Ref MedPalChatMessagesTable
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Cognito__UserPoolId
+          Value: !Ref MedPalUserPool
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Cognito__ClientId
+          Value: !Ref MedPalUserPoolClient
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: SNS__TopicArn
+          Value: !Ref MedPalTextractTopic
+        - Namespace: aws:elasticbeanstalk:application:environment
+          OptionName: Bedrock__ModelId
+          Value: "apac.anthropic.claude-3-5-sonnet-20241022-v2:0"
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: MedPal
+
+# ==================== OUTPUTS ====================
+Outputs:
+  S3BucketName:
+    Description: S3 Bucket for document uploads
+    Value: !Ref MedPalS3Bucket
+    Export:
+      Name: !Sub "${Environment}-MedPal-S3Bucket"
+
+  DynamoDBTableName:
+    Description: DynamoDB table for documents
+    Value: !Ref MedPalDocumentsTable
+    Export:
+      Name: !Sub "${Environment}-MedPal-DocumentsTable"
+
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref MedPalUserPool
+    Export:
+      Name: !Sub "${Environment}-MedPal-UserPoolId"
+
+  CognitoClientId:
+    Description: Cognito User Pool Client ID
+    Value: !Ref MedPalUserPoolClient
+    Export:
+      Name: !Sub "${Environment}-MedPal-ClientId"
+
+  SNSTopicArn:
+    Description: SNS Topic ARN for Textract notifications
+    Value: !Ref MedPalTextractTopic
+    Export:
+      Name: !Sub "${Environment}-MedPal-SNSTopic"
+
+  ElasticBeanstalkURL:
+    Description: Elastic Beanstalk Application URL (HTTP)
+    Value: !GetAtt MedPalEBEnvironment.EndpointURL
+    Export:
+      Name: !Sub "${Environment}-MedPal-API-URL"
+
+  CloudFrontURL:
+    Description: CloudFront Distribution URL (HTTPS)
+    Value: !Sub "https://${MedPalCloudFrontDistribution.DomainName}"
+    Export:
+      Name: !Sub "${Environment}-MedPal-CloudFront-URL"
+
+  LambdaUploadsFunctionName:
+    Description: Lambda function for processing uploads
+    Value: !Ref MedPalUploadsLambda
+    Export:
+      Name: !Sub "${Environment}-MedPal-UploadsLambda"
+
+  LambdaProcessFunctionName:
+    Description: Lambda function for processing Textract results
+    Value: !Ref MedPalProcessTextractLambda
+    Export:
+      Name: !Sub "${Environment}-MedPal-ProcessLambda"
